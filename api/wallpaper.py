@@ -10,7 +10,8 @@ Query params (all optional, invalid values fall back to defaults):
 GET /versions.json (-> /api/wallpaper?versions=1) lists the translations offered.
   theme       dark | light | sepia | night  (default dark)
   bg, fg      override colors, hex without '#', e.g. bg=1b1b1f&fg=f5efe6
-  top         fraction of the screen to keep clear for the clock (default 0.32)
+  widgets     1 if you use Lock Screen widgets under the clock: moves the verse lower
+  top         fraction of the screen to keep clear for the clock (default 0.30, 0.40 with widgets)
   text, ref   render this text instead (only when LAMP_ALLOW_TEXT=1, for local testing)
 
 Env: YVP_APP_KEY (required, from https://platform.youversion.com),
@@ -100,9 +101,12 @@ def status():
     except Exception as e:  # noqa: BLE001
         out["licensed_english"] = str(e)[:300]
     try:  # where NIV / CSB / KJV etc. live in the full catalog, licensed or not
-        want = {"NIV", "NIV2011", "CSB", "HCSB", "KJV", "BSB", "ESV", "NLT", "NKJV", "WEB"}
-        out["catalog_matches"] = [short(b) for b in english_bibles(all_available=True)
-                                  if b["abbreviation"].upper() in want]
+        want = ("christian standard", "king james", "new international version")
+        catalog = english_bibles(all_available=True)
+        out["catalog_size"] = len(catalog)
+        out["catalog_matches"] = [short(b) for b in catalog
+                                  if any(w in b["title"].lower() for w in want)
+                                  or b["abbreviation"].upper().startswith(("CSB", "HCSB", "KJV", "NIV"))]
     except Exception as e:  # noqa: BLE001
         out["catalog_matches"] = str(e)[:300]
     out["serving"] = [short(b) for b in available_versions()]
@@ -112,7 +116,9 @@ def status():
 def _meta(b, fallback_id=""):
     return {
         "id": str(b.get("id", fallback_id)),
-        "abbreviation": b.get("abbreviation") or b.get("local_abbreviation") or "",
+        # "NIV11" -> "NIV", "NASB2020" -> "NASB": the year suffix just looks like noise on a wallpaper
+        "abbreviation": re.sub(r"(?<=[A-Za-z])(\d{2}|(19|20)\d\d)$", "",
+                               b.get("abbreviation") or b.get("local_abbreviation") or ""),
         "title": b.get("title") or b.get("local_title") or "",
         "copyright": _plain(b.get("copyright_short") or b.get("copyright") or ""),
     }
@@ -187,19 +193,65 @@ def verse_of_the_day(day, version):
         _votd.clear()
         _votd[day] = _get(f"/verse-of-the-days/{day}")["passage_id"]
     text, ref = _passage(version, _votd[day])
-    meta = bible(version)
-    if meta and meta["abbreviation"]:
-        ref = f"{ref}  ·  {meta['abbreviation']}"
-    return " ".join(text.split()), ref
+    return _clean(text), ref
+
+
+QUOTES = "\"'“”‘’«»"
+
+
+def _clean(text):
+    """Tidy verse text for display: collapse whitespace and drop quote marks at the very start or
+    end. Translations like NIV open a quote when Jesus speaks but the verse may end mid-speech,
+    which leaves a stray or doubled quote mark on the wallpaper."""
+    text = " ".join(text.split())
+    for a, b in (("“", "”"), ("‘", "’"), ('"', '"')):
+        n = text.count(a) + (text.count(b) if a != b else 0)
+        # the whole verse is one quotation: drop the outer pair
+        if n == 2 and text.startswith(a) and text.endswith(b):
+            text = text[1:-1].strip()
+        # an opening quote that never closes (speech continues past the verse), or vice versa
+        elif text.startswith(a) and (b not in text[1:] if a != b else n == 1):
+            text = text[1:].strip()
+        elif text.endswith(b) and (a not in text[:-1] if a != b else n == 1):
+            text = text[:-1].strip()
+    return text
 
 
 # ---------------------------------------------------------------- drawing
 
-def _font(name, size):
-    for f in (os.environ.get(name.upper() + "_FONT"), os.path.join(FONT_DIR, name + ".ttf")):
+_font_cache = {}
+
+
+def _font(name, size, weight=None):
+    """name: 'verse' or 'ref'. Both use fonts/verse.ttf (Lora, variable weight) unless overridden
+    with VERSE_FONT / REF_FONT. weight: a named instance like 'Regular' or 'Medium'."""
+    key = (name, size, weight)
+    if key in _font_cache:
+        return _font_cache[key]
+    font = None
+    for f in (os.environ.get(name.upper() + "_FONT"), os.path.join(FONT_DIR, name + ".ttf"),
+              os.path.join(FONT_DIR, "verse.ttf")):
         if f and os.path.exists(f):
-            return ImageFont.truetype(f, size)
-    return ImageFont.load_default(size=size)
+            font = ImageFont.truetype(f, size)
+            if weight:
+                try:
+                    font.set_variation_by_name(weight)
+                except Exception:  # noqa: BLE001  not a variable font
+                    pass
+            break
+    font = font or ImageFont.load_default(size=size)
+    _font_cache[key] = font
+    return font
+
+
+def _tracked(draw, xy_center, text, font, fill, tracking):
+    """Draw centered text with extra letter spacing (Pillow has no tracking option)."""
+    widths = [draw.textlength(c, font=font) for c in text]
+    total = sum(widths) + tracking * (len(text) - 1)
+    x, y = xy_center[0] - total / 2, xy_center[1]
+    for c, cw in zip(text, widths):
+        draw.text((x, y), c, font=font, fill=fill, anchor="la")
+        x += cw + tracking
 
 
 def _wrap(draw, text, font, max_w):
@@ -213,10 +265,15 @@ def _wrap(draw, text, font, max_w):
             cur = w
     if cur:
         lines.append(cur)
+    # avoid a lone word on the last line: pull one down from the line above if it still fits
+    if len(lines) > 1 and " " not in lines[-1]:
+        prev = lines[-2].rsplit(" ", 1)
+        if len(prev) == 2 and draw.textlength(prev[1] + " " + lines[-1], font=font) <= max_w:
+            lines[-2], lines[-1] = prev[0], prev[1] + " " + lines[-1]
     return lines
 
 
-def render(text, ref, w=1179, h=2556, theme="dark", bg=None, fg=None, top=0.32):
+def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30):
     bg_c, fg_c, muted = THEMES.get(theme, THEMES["dark"])
     bg_c, fg_c = "#" + (bg or bg_c), "#" + (fg or fg_c)
     muted = "#" + muted if not fg else fg_c
@@ -229,28 +286,28 @@ def render(text, ref, w=1179, h=2556, theme="dark", bg=None, fg=None, top=0.32):
     area_top, area_bot = int(h * top), int(h * 0.86)   # keep clear of clock & flashlight/camera
     max_h = area_bot - area_top
 
-    quoted = f"“{text}”"
-    size = int(w * 0.075)
+    size = int(w * 0.072)
     while True:
-        body = _font("verse", size)
-        lines = _wrap(d, quoted, body, max_w)
-        lh = int(size * 1.42)
-        ref_size = max(int(size * 0.62), 24)
-        block_h = lh * len(lines) + int(size * 1.4) + ref_size
+        body = _font("verse", size, "Regular")
+        lines = _wrap(d, text, body, max_w)
+        lh = int(size * 1.45)
+        ref_size = max(int(size * 0.5), 22)
+        gap = int(size * 1.1)
+        block_h = lh * len(lines) + 2 * gap + ref_size
         if block_h <= max_h or size <= 26:
             break
         size -= 2
 
-    refont = _font("ref", ref_size)
+    refont = _font("ref", ref_size, "Medium")
     y = area_top + (max_h - block_h) // 2
     for line in lines:
         d.text((w / 2, y), line, font=body, fill=fg_c, anchor="ma")
         y += lh
-    y += int(size * 0.7)
-    # thin divider then reference
-    d.line([(w / 2 - w * 0.04, y), (w / 2 + w * 0.04, y)], fill=muted, width=max(2, w // 400))
-    y += int(size * 0.7)
-    d.text((w / 2, y), ref.upper(), font=refont, fill=muted, anchor="ma")
+    y += gap - int(size * 0.35)
+    # short rule, then the reference in spaced capitals
+    d.line([(w / 2 - w * 0.035, y), (w / 2 + w * 0.035, y)], fill=muted, width=max(2, w // 450))
+    y += gap - int(size * 0.2)
+    _tracked(d, (w / 2, y), ref.upper(), refont, muted, tracking=ref_size * 0.14)
 
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
@@ -316,7 +373,8 @@ def build(qs):
         theme=q.get("theme", "dark"),
         bg=q.get("bg") if HEX.match(q.get("bg", "")) else None,
         fg=q.get("fg") if HEX.match(q.get("fg", "")) else None,
-        top=_num(q.get("top"), 0.32, 0.1, 0.5, float),
+        # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
+        top=_num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float),
     )
     midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
     return png, int((midnight - now).total_seconds())
