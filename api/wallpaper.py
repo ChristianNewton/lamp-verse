@@ -22,7 +22,7 @@ GET /versions.json lists the translations offered; /themes.json lists photo styl
   verses      your own list, e.g. verses=John 3:16; Phil 4:13-14  (one a day, looping)
   accent      hex color for the highlighted words
   screen      home: a matching Home Screen wallpaper (the background only, softened)
-  cal         comma list of: dots (the year, a dot per day), season (church season line), countdown
+  cal         comma list of: month (a small calendar of this month), dots (the year, a dot per day), season (church season line), countdown
               (days to Christmas/Easter), reading (Bible in a year), week (S M T W T F S)
   note        a short line of your own under the verse (60 characters; LAMP_NOTES=0 turns it off)
   mode        night: a dark, dimmed version for a second, evening automation
@@ -1358,10 +1358,10 @@ def _draw_ops(masks, ops, oy):
             x = op["x"] if op["x"] is not None else w / 2 - width / 2
             if op["tr"]:
                 for c in op["s"]:
-                    d.text((x, oy + op["y"]), c, font=op["font"], fill=255, anchor="la")
+                    d.text((x, oy + op["y"]), c, font=op["font"], fill=op.get("a", 255), anchor="la")
                     x += d.textlength(c, font=op["font"]) + op["tr"]
             else:
-                d.text((x, oy + op["y"]), op["s"], font=op["font"], fill=255, anchor="la")
+                d.text((x, oy + op["y"]), op["s"], font=op["font"], fill=op.get("a", 255), anchor="la")
         elif k == "tile":  # a pre-rendered (maybe rotated) grayscale image, placed by its top-left
             _paste_max(m, op["img"], op["x"], oy + op["y"])
         elif k == "line":
@@ -1598,6 +1598,35 @@ def _band(dr, w, h, d, extras, note, period_week, series=""):
         ops.append({"k": "bar", "box": (w / 2 - bw / 2, y, w / 2 + bw / 2, y + cs * 0.22), "fill": "sub", "a": 80})
         ops.append({"k": "bar", "box": (w / 2 - bw / 2, y, w / 2 - bw / 2 + bw * done, y + cs * 0.22), "fill": "accent"})
         y += int(cs * 0.22)
+    if "month" in extras:  # a minimal month: name, S M T W T F S, the dates; past faded, today marked
+        if y:
+            y += int(cs * 1.4)
+        caption(d.strftime("%B"), "main")
+        cell, row = cs * 2.3, cs * 1.95
+        x0 = w / 2 - 3 * cell
+        y += int(cs * 1.2)
+        for i, ch in enumerate("SMTWTFS"):
+            f = _font("sans", int(cs * 0.85), "SemiBold")
+            ops.append({"k": "text", "y": y, "s": ch, "font": f, "fill": "sub", "tr": 0,
+                        "x": x0 + i * cell - _tw(dr, ch, f) / 2, "a": 170})
+        y += int(cs * 1.6)
+        first = date(d.year, d.month, 1)
+        nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+        offset = (first.weekday() + 1) % 7  # Sunday first
+        nf = _font("sans", int(cs * 1.05), "Regular")
+        bf = _font("sans", int(cs * 1.05), "Bold")
+        for n in range((nxt - first).days):
+            col, r = (offset + n) % 7, (offset + n) // 7
+            cur = first + timedelta(days=n)
+            f = bf if cur == d else nf
+            s_ = str(n + 1)
+            cx, ty = x0 + col * cell, y + r * row
+            ops.append({"k": "text", "y": ty, "s": s_, "font": f, "tr": 0, "x": cx - _tw(dr, s_, f) / 2,
+                        "fill": "accent" if cur == d else ("sub" if cur < d else "main"),
+                        "a": 255 if cur == d else (120 if cur < d else 230)})
+            if cur == d:  # a small dot under today
+                ops.append({"k": "dot", "cx": cx, "cy": ty + cs * 1.5, "r": cs * 0.13, "fill": "accent"})
+        y += int(((offset + (nxt - first).days - 1) // 7) * row + cs * 1.05)
     if "dots" in extras:  # the year: a row per month, a dot per day; past filled, today highlighted
         if y:
             y += int(cs * 1.4)
@@ -1851,7 +1880,7 @@ def build(qs):
     size = dict(w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3200), top=top)
     if q.get("format") == "story":  # for sharing: Instagram/Facebook story size, no clock to clear
         size = dict(w=1080, h=1920, top=0.10, bottom=0.90)
-    cal = tuple(x for x in q.get("cal", "").split(",") if x in ("dots", "season", "countdown", "reading", "week"))
+    cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "dots", "season", "countdown", "reading", "week"))
     note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
     opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night",
                 extras=cal, note=note, period_week=q.get("period") == "week", **size,

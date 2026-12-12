@@ -49,7 +49,7 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 | `plan` | | `psalms`, `proverbs`, `promises` or `jesus`: one verse a day from a built-in list instead of YouVersion's pick. `awakeaz`: key verses from each weekend of the [Awake AZ](https://awakeaz.church) series (Jan 3 – Feb 6, 2027) with a *Week 2 · Repentance* line, then back to the verse of the day |
 | `verses` | | your own list, e.g. `John 3:16; Phil 4:13-14` (one a day, looping; unreadable entries are skipped) |
 | `screen` | | `home`: a matching Home Screen wallpaper, the background only, softened. Also at `/home.png` |
-| `cal` | | comma list, shown small under the verse: `dots` (the year, a row per month, a dot per day), `season` (e.g. *Advent · Week 2*), `countdown` (days until Christmas or Easter, in season), `reading` (Bible in a year, today's chapters and a progress bar), `week` (S M T W T F S; on automatically with `period=week`) |
+| `cal` | | comma list, shown small under the verse: `month` (a minimal calendar of this month, today marked), `dots` (the year, a row per month, a dot per day), `season` (e.g. *Advent · Week 2*), `countdown` (days until Christmas or Easter, in season), `reading` (Bible in a year, today's chapters and a progress bar), `week` (S M T W T F S; on automatically with `period=week`) |
 | `note` | | a short line of your own under the verse, up to 60 characters of plain text. Set `LAMP_NOTES=0` to turn this off |
 | `mode` | | `night`: a dark, dimmed version for a second automation at sunset (light styles swap to a dark one) |
 | `format` | | `story`: 1080 × 1920, for the page's Share button |

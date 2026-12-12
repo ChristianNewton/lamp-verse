@@ -105,8 +105,8 @@
   <header>
     <div class="flame" aria-hidden="true"></div>
     <h1>Lamp</h1>
-    <p class="tagline">&ldquo;Your word is a lamp to my feet and a light to my path.&rdquo;</p>
-    <div class="cite">Psalm 119:105</div>
+    <p class="tagline">&ldquo;Your word is a lamp for my feet, a light on my path.&rdquo;</p>
+    <div class="cite">Psalm 119:105 · NIV</div>
     <p class="lede">A free lock screen for your iPhone or Android phone that shows the verse of the day and updates every morning automatically.</p>
   </header>
 
@@ -194,6 +194,7 @@
             <span>Follow the church year <small>(Advent, Christmas, Lent and Easter styles in season)</small></span></label>
           <label style="margin-top:20px">Calendar <small style="opacity:.7">(shown small under the verse)</small></label>
           <div class="checks">
+            <label class="toggle"><input type="checkbox" data-cal="month"><span>This month <small>(a small calendar, today marked)</small></span></label>
             <label class="toggle"><input type="checkbox" data-cal="dots"><span>The year in dots <small>(a dot per day)</small></span></label>
             <label class="toggle"><input type="checkbox" data-cal="season"><span>Church season <small>(e.g. Advent · Week 2)</small></span></label>
             <label class="toggle"><input type="checkbox" data-cal="countdown"><span>Countdown to Christmas and Easter</span></label>
@@ -407,12 +408,12 @@
     // Android lock screen clocks sit lower and bigger than iPhone's
     else if (isAndroid()) p.set("top", "0.36");
     if (opts.screen) p.set("screen", opts.screen);
-    if ($("week-on").checked) p.set("period", "week");
-    if ($("season-on").checked) p.set("season", "1");
+    if (opts.week ?? $("week-on").checked) p.set("period", "week");
+    if (opts.season ?? $("season-on").checked) p.set("season", "1");
     const src = $("source").value;
     if (src === "own") { if ($("own").value.trim()) p.set("verses", $("own").value.trim()); }
     else if (src) p.set("plan", src);
-    const cal = [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
+    const cal = opts.cal || [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
     if (cal.length) p.set("cal", cal.join(","));
     if ($("note").value.trim()) p.set("note", $("note").value.trim());
     if (opts.mode) p.set("mode", opts.mode);
@@ -495,16 +496,35 @@
     setTimeout(() => (b.textContent = "Copy"), 1500);
   });
 
-  // gallery: today's verse in some combinations that work well; tap to use one
-  const IDEAS = [["framed", "marble"], ["statement", "sepia"], ["orbit", "aurora"], ["elegant", "alpine"],
-                 ["sideways", "dark"], ["lettered", "ocean"], ["bold", "dawn"], ["keyword", "light"], ["classic", "starlight"]];
-  for (const [l, t] of IDEAS) {
+  // gallery: today's verse in some combinations that work well; tap to use one. The first few show
+  // the calendar options, so people discover them without opening More options.
+  const IDEAS = [
+    { l: "elegant", t: "haze", cal: ["month"], name: "Month calendar" },
+    { l: "classic", t: "dark", cal: ["dots"], name: "Year in dots" },
+    { l: "elegant", t: "night", cal: ["season", "countdown"], season: true, name: "Church season" },
+    { l: "statement", t: "sepia", cal: ["reading"], name: "Bible in a year" },
+    { l: "orbit", t: "haze", cal: [], week: true, name: "Verse of the week" },
+    { l: "framed", t: "marble" }, { l: "orbit", t: "aurora" }, { l: "elegant", t: "alpine" },
+    { l: "sideways", t: "dark" }, { l: "lettered", t: "ocean" }, { l: "bold", t: "dawn" },
+    { l: "keyword", t: "light" }, { l: "statement", t: "starlight" },
+  ];
+  for (const idea of IDEAS) {
+    const opts = { layout: idea.l, theme: idea.t, cal: idea.cal || [], week: !!idea.week, season: !!idea.season };
     const b = document.createElement("button");
     const img = new Image();
-    img.loading = "lazy"; img.alt = `${LAYOUTS[l]} layout, ${t} style`;
-    img.src = link({ layout: l, theme: t, size: "600x1304" });
-    b.append(img, `${LAYOUTS[l]} · ${t}`);
-    b.onclick = () => { layout = l; theme = t; update(); document.querySelector(".phone").scrollIntoView({ behavior: "smooth" }); };
+    img.loading = "lazy";
+    img.alt = idea.name || `${LAYOUTS[idea.l]} layout, ${idea.t} style`;
+    img.src = link({ ...opts, size: "600x1304" });
+    b.append(img, idea.name || `${LAYOUTS[idea.l]} · ${idea.t}`);
+    b.onclick = () => {
+      layout = idea.l; theme = idea.t;
+      document.querySelectorAll("[data-cal]").forEach(c => (c.checked = opts.cal.includes(c.dataset.cal)));
+      $("week-on").checked = opts.week;
+      $("season-on").checked = opts.season;
+      if (idea.cal || idea.week) $("more").open = true;  // show which calendar options it turned on
+      update();
+      document.querySelector(".phone").scrollIntoView({ behavior: "smooth" });
+    };
     $("gallery").appendChild(b);
   }
 
