@@ -22,6 +22,12 @@ GET /versions.json lists the translations offered; /themes.json lists photo styl
   verses      your own list, e.g. verses=John 3:16; Phil 4:13-14  (one a day, looping)
   accent      hex color for the highlighted words
   screen      home: a matching Home Screen wallpaper (the background only, softened)
+  cal         comma list of: dots (the year, a dot per day), season (church season line), countdown
+              (days to Christmas/Easter), reading (Bible in a year), week (S M T W T F S)
+  note        a short line of your own under the verse (60 characters; LAMP_NOTES=0 turns it off)
+  mode        night: a dark, dimmed version for a second, evening automation
+  format      story: 1080x1920 for sharing
+  plan        also awakeaz: the Awake AZ series (January 2027), then the verse of the day
   bg, fg      override colors, hex without '#', e.g. bg=1b1b1f&fg=f5efe6
   widgets     1 if you use Lock Screen widgets under the clock: moves the verse lower
   top         fraction of the screen to keep clear for the clock (default 0.30, 0.40 with widgets)
@@ -1069,6 +1075,17 @@ def _keyword_from(s):
     return max(reversed(words), key=lambda wd: WEIGHTS.get(_bare(wd), 2 if len(wd) > 3 else 0))
 
 
+def _context(text, before, phrase, after):
+    """The rest of the verse when its key phrase is already set large, with '…' where the phrase was,
+    so the phrase isn't shown twice: 'Cast all your anxiety on him because …'."""
+    if not phrase:
+        return text
+    before, after = before.rstrip(" ,;:—–"), after.lstrip(" ,;:—–")
+    if before and after:
+        return f"{before} … {after}"
+    return f"{before} …" if before else (f"… {after}" if after else "")
+
+
 def _lay_statement(dr, text, ref, w, box):
     """Huge bold serif, left-aligned and sitting low; the reference curves around the first line."""
     x0, y0, x1, y1 = box
@@ -1101,7 +1118,8 @@ def _lay_statement(dr, text, ref, w, box):
 
 def _lay_sideways(dr, text, ref, w, box):
     """The key phrase runs up the left edge in tall capitals; the verse sits beside it."""
-    _, phrase, _ = _emphasis(text, 26)
+    before, phrase, after = _emphasis(text, 26)
+    rest = _context(text, before, phrase, after)  # the verse without the phrase shown large
     word = (phrase or _keyword(text)).upper().rstrip(".!?")
     x0, y0, x1, y1 = box
     H = y1 - y0
@@ -1115,7 +1133,7 @@ def _lay_sideways(dr, text, ref, w, box):
     col_w = w * 0.94 - col_x
     for vs in range(int(w * 0.062), 14, -1):
         vf = _font("verse", vs, "Regular")
-        lines = _wrap_t(dr, text, vf, col_w)
+        lines = _wrap_t(dr, rest, vf, col_w)
         lh = int(vs * 1.38)
         rs = max(16, int(vs * 0.55))
         block = lh * len(lines) + int(vs * 1.1) + rs
@@ -1178,7 +1196,8 @@ def _lay_lettered(dr, text, ref, w, box):
 def _lay_orbit(dr, text, ref, w, box):
     """The key phrase in heavy capitals inside a tilted orbit ring, with sparkles; the full verse
     small beneath."""
-    _, phrase, _ = _emphasis(text, 20)
+    before, phrase, after = _emphasis(text, 20)
+    rest = _context(text, before, phrase, after)  # the verse without the phrase shown large
     phrase = (phrase or _keyword(text)).upper().rstrip(".,;:")
     x0, y0, x1, y1 = box
     H = y1 - y0
@@ -1196,7 +1215,7 @@ def _lay_orbit(dr, text, ref, w, box):
         ring = _rotate(ring, 12)
         vs = max(16, int(w * 0.038 * scale))
         vf = _font("verse", vs, "Regular")
-        vlines = _wrap_t(dr, text, vf, w * 0.78)
+        vlines = _wrap_t(dr, rest, vf, w * 0.78)
         vlh = int(vs * 1.4)
         rs = max(16, int(vs * 0.6))
         block = ring.height + int(vs * 1.2) + vlh * len(vlines) + int(vs * 1.4) + rs
@@ -1328,6 +1347,13 @@ def _draw_ops(masks, ops, oy):
         elif k == "rect":
             bx0, by0, bx1, by1 = op["box"]
             d.rectangle([bx0, oy + by0, bx1, oy + by1], outline=255, width=op["width"])
+        elif k == "dot":
+            r = op["r"]
+            d.ellipse([op["cx"] - r, oy + op["cy"] - r, op["cx"] + r, oy + op["cy"] + r], fill=op.get("a", 255))
+        elif k == "bar":
+            bx0, by0, bx1, by1 = op["box"]
+            if bx1 > bx0:
+                d.rounded_rectangle([bx0, oy + by0, bx1, oy + by1], radius=(by1 - by0) / 2, fill=op.get("a", 255))
         elif k == "sparkle":
             d.polygon(_sparkle_pts(op["cx"], oy + op["cy"], op["r"]), fill=255)
         elif k == "arc":  # text running clockwise around a circle, letters upright to the outside
@@ -1345,8 +1371,15 @@ def _draw_ops(masks, ops, oy):
                 theta += (cw + op["tr"]) / r
 
 
+NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "advent"}
+
+
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
-           layout="classic", accent=None, home=False, day=None):
+           layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
+           period_week=False, bottom=0.86, series=""):
+    if night and theme in NIGHT_OF:  # light styles swap to a dark one; others are dimmed below
+        theme = NIGHT_OF[theme]
+        bg = fg = None
     shadow = False
     if theme in ART:
         rng = random.Random(f"{theme}-{seed}")
@@ -1360,6 +1393,13 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         muted = "#" + muted if not fg else fg_c
         img = Image.new("RGB", (w, h), bg_c)
 
+    if night and sum(_hex(fg_c)) < 380:  # a custom light background: swap to dark
+        img, fg_c, muted = Image.new("RGB", (w, h), "#141416"), "#f2ede4", "#9a9488"
+    elif night and theme in ART:  # dim the art so the screen isn't bright in the dark
+        img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.45)
+        fg_c, muted = "#" + (fg or "e9e6ef"), "#" + (fg or "a8a3b3")
+        shadow = True
+
     if home:  # Home Screen: the same background, softened and dimmed so app icons stay readable
         if theme in ART:
             img = img.filter(ImageFilter.GaussianBlur(w / 40))
@@ -1371,13 +1411,20 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
               ("#c2185b", "#e8590c") if on_light else ("#ff5fa2", "#ffa34d"))
 
     margin = int(w * 0.11)
-    box = (margin, int(h * top), w - margin, int(h * 0.86))  # clear of the clock and bottom buttons
+    dr = ImageDraw.Draw(img)
+    band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series)
+                    if (extras or note or period_week or series) else ([], 0))
+    band_y = int(h * bottom) - band_h
+    box_bottom = band_y - int(w * 0.07) if band else int(h * bottom)  # clear of the clock and bottom buttons
+    box = (margin, int(h * top), w - margin, box_bottom)
     lay = LAYOUTS.get(layout, _lay_classic)
-    ops, block_h, size = lay(ImageDraw.Draw(img), text, ref, w, box)
+    ops, block_h, size = lay(dr, text, ref, w, box)
     oy = box[1] + max(0, (box[3] - box[1] - block_h) // 2)
 
     masks = {k: Image.new("L", (w, h), 0) for k in ("main", "sub", "accent")}
     _draw_ops(masks, ops, oy)
+    if band:
+        _draw_ops(masks, band, band_y)
     if shadow:  # soft dark halo so light text stays readable over busy art
         union = ImageChops.lighter(ImageChops.lighter(masks["main"], masks["sub"]), masks["accent"])
         halo = union.filter(ImageFilter.GaussianBlur(max(size, 20) * 0.28)).point(lambda v: int(v * 0.42))
@@ -1398,6 +1445,168 @@ def _encode(img, art):
         img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
 
+
+
+# ---------------------------------------------------------------- calendar band
+
+BOOK_NAMES = """Genesis Exodus Leviticus Numbers Deuteronomy Joshua Judges Ruth 1_Samuel 2_Samuel 1_Kings 2_Kings
+1_Chronicles 2_Chronicles Ezra Nehemiah Esther Job Psalms Proverbs Ecclesiastes Song_of_Songs Isaiah Jeremiah
+Lamentations Ezekiel Daniel Hosea Joel Amos Obadiah Jonah Micah Nahum Habakkuk Zephaniah Haggai Zechariah
+Malachi Matthew Mark Luke John Acts Romans 1_Corinthians 2_Corinthians Galatians Ephesians Philippians
+Colossians 1_Thessalonians 2_Thessalonians 1_Timothy 2_Timothy Titus Philemon Hebrews James 1_Peter 2_Peter
+1_John 2_John 3_John Jude Revelation""".replace("_", " ").split()
+BOOK_NAMES = [b.replace("Song of Songs", "Song of Songs") for b in
+              " ".join(BOOK_NAMES).replace("1 ", "1_").replace("2 ", "2_").replace("3 ", "3_")
+              .replace("Song of Songs", "Song_of_Songs").split()]
+BOOK_NAMES = [b.replace("_", " ") for b in BOOK_NAMES]
+CHAPTERS = [50, 40, 27, 36, 34, 24, 21, 4, 31, 24, 22, 25, 29, 36, 10, 13, 10, 42, 150, 31, 12, 8, 66, 52, 5, 48,
+            12, 14, 3, 9, 1, 4, 7, 3, 3, 3, 2, 14, 4, 28, 16, 24, 21, 28, 16, 16, 13, 6, 6, 4, 4, 5, 3, 6, 4, 3,
+            1, 13, 5, 5, 3, 5, 1, 1, 1, 22]
+ALL_CHAPTERS = [(b, c) for b, n in zip(BOOK_NAMES, CHAPTERS) for c in range(1, n + 1)]  # 1,189
+
+
+def reading(d):
+    """Bible in a year, front to back: about 3¼ chapters a day. ('Genesis 1–3', share of the year done)."""
+    n = min(d.timetuple().tm_yday, 365)
+    total = len(ALL_CHAPTERS)
+    part = ALL_CHAPTERS[(n - 1) * total // 365: n * total // 365]
+    (b0, c0), (b1, c1) = part[0], part[-1]
+    if b0 == b1:
+        label = f"{b0} {c0}" + (f"–{c1}" if c1 != c0 else "")
+    else:
+        label = f"{b0} {c0} – {b1} {c1}"
+    return label, n / 365
+
+
+def season_label(d):
+    """A short line naming where we are in the church year, and (marks, lit) for little dots."""
+    s = season(d)
+    e = easter(d.year)
+    if s == "advent":
+        wk = (d - advent_start(d.year)).days // 7 + 1
+        return f"Advent · Week {wk}", (4, wk)
+    if s == "christmas":
+        n = (d - date(d.year if d.month == 12 else d.year - 1, 12, 25)).days + 1
+        return ("Christmas Day" if n == 1 else f"Christmastide · Day {n} of 12"), None
+    if s == "lent":
+        if d == e - timedelta(days=46):
+            return "Ash Wednesday", None
+        if d == e - timedelta(days=2):
+            return "Good Friday", None
+        if d >= e - timedelta(days=7):
+            return "Holy Week", None
+        return f"Lent · Day {(d - (e - timedelta(days=46))).days + 1}", None
+    if s == "easter":
+        n = (d - e).days + 1
+        if n == 1:
+            return "Easter Sunday · He is risen", None
+        if n == 50:
+            return "Pentecost", None
+        return f"Eastertide · Day {n} of 50", None
+    if d == date(d.year, 1, 6):
+        return "Epiphany", None
+    return "Ordinary Time", None
+
+
+def countdown_label(d):
+    """'13 days until Christmas' in Advent (or within 6 weeks), '9 days until Easter' in Lent."""
+    xmas = date(d.year, 12, 25)
+    e = easter(d.year) if easter(d.year) >= d else easter(d.year + 1)
+    for name, target, window in (("Christmas", xmas, 42), ("Easter", e, 47)):
+        n = (target - d).days
+        if 1 <= n <= window:
+            return f"{n} day{'s' if n > 1 else ''} until {name}"
+    return ""
+
+
+def _band(dr, w, h, d, extras, note, period_week, series=""):
+    """Ops for the calendar band under the verse (absolute positions measured from its top), and its
+    height. Each extra is small and quiet so the verse stays the main thing."""
+    ops, y = [], 0
+    cs = max(14, int(w * 0.026))  # caption size
+    cap = _font("sans", cs, "SemiBold")
+    tr = cs * 0.22
+
+    def caption(s, fill="sub"):
+        nonlocal y
+        if y:
+            y += int(cs * 1.1)
+        _text(ops, y, s.upper(), cap, fill, tr)
+        y += cs
+
+    def marks(n, lit, r, gap):
+        nonlocal y
+        y += int(cs * 0.9)
+        x0 = w / 2 - (n - 1) * gap / 2
+        for i in range(n):
+            ops.append({"k": "dot", "cx": x0 + i * gap, "cy": y + r, "r": r, "fill": "accent" if i < lit else "sub",
+                        "a": 255 if i < lit else 90})
+        y += 2 * r
+
+    if series:
+        caption(series, "accent")
+    if "season" in extras:
+        label, dots = season_label(d)
+        caption(label)
+        if dots:
+            marks(dots[0], dots[1], cs * 0.32, cs * 1.3)
+    if "countdown" in extras:
+        c = countdown_label(d)
+        if c:
+            caption(c)
+    if period_week or "week" in extras:
+        if y:
+            y += int(cs * 1.1)
+        days, today_i = "SMTWTFS", (d.weekday() + 1) % 7
+        gap = cs * 1.9
+        x0 = w / 2 - 3 * gap
+        for i, ch in enumerate(days):
+            f = _font("sans", cs, "Bold" if i == today_i else "Regular")
+            cw = _tw(dr, ch, f)
+            _text(ops, y, ch, f, "accent" if i == today_i else "sub", 0, x=x0 + i * gap - cw / 2)
+        y += cs
+    if "reading" in extras:
+        label, done = reading(d)
+        caption("Today's reading · " + label)
+        y += int(cs * 0.8)
+        bw = w * 0.42
+        ops.append({"k": "bar", "box": (w / 2 - bw / 2, y, w / 2 + bw / 2, y + cs * 0.22), "fill": "sub", "a": 80})
+        ops.append({"k": "bar", "box": (w / 2 - bw / 2, y, w / 2 - bw / 2 + bw * done, y + cs * 0.22), "fill": "accent"})
+        y += int(cs * 0.22)
+    if "dots" in extras:  # the year: a row per month, a dot per day; past filled, today highlighted
+        if y:
+            y += int(cs * 1.4)
+        gap = w * 0.58 / 30
+        r = gap * 0.28
+        x0 = w / 2 - 15 * gap
+        for m in range(12):
+            nd = ((date(d.year + (m == 11), m % 12 + 2, 1) if m < 11 else date(d.year + 1, 1, 1)) - date(d.year, m + 1, 1)).days
+            for day_i in range(nd):
+                cur = date(d.year, m + 1, day_i + 1)
+                past = cur < d
+                ops.append({"k": "dot", "cx": x0 + day_i * gap, "cy": y + m * gap + gap / 2,
+                            "r": r * (1.7 if cur == d else 1), "fill": "accent" if cur == d else ("main" if past else "sub"),
+                            "a": 255 if cur == d else (200 if past else 70)})
+        y += int(12 * gap)
+        left = (date(d.year, 12, 31) - d).days
+        caption(f"Day {d.timetuple().tm_yday} · {left} to go")
+    if note:
+        if y:
+            y += int(cs * 1.5)
+        nf = _font("verse", int(cs * 1.25), "Italic") if False else _font("display-italic", int(cs * 1.3))
+        for line in _wrap_t(dr, note, nf, w * 0.7)[:2]:
+            _text(ops, y, line, nf, "main")
+            y += int(cs * 1.7)
+        y -= int(cs * 0.4)
+    return ops, y
+
+
+NOTE_OK = re.compile(r"[^\w\s.,;:!?'’“”\"()&\-–—]")
+
+
+def clean_note(s):
+    """A short line of the visitor's own (e.g. 'Pray for Mom'): plain text, 60 characters, one line."""
+    return " ".join(NOTE_OK.sub("", s or "").split())[:60]
 
 
 # ---------------------------------------------------------------- reading plans
@@ -1422,6 +1631,24 @@ PLANS = {
              "JHN.16.33 ACT.20.35",
 }
 PLANS = {k: v.split() for k, v in PLANS.items()}
+
+# Awake AZ (awakeaz.church), Arizona churches together, January 2027: one theme per weekend, with key
+# verses from that weekend's read-ahead passages. The week before the series uses week one's verses;
+# after it ends, the plan falls back to the verse of the day.
+AWAKE_AZ = [
+    (date(2027, 1, 10), "Desperation", "PSA.85.6 PSA.85.4 PSA.85.7 1SA.17.45 1SA.17.47"),
+    (date(2027, 1, 17), "Repentance", "PSA.51.10 PSA.51.12 PSA.51.1 PSA.51.7 1JN.1.9"),
+    (date(2027, 1, 24), "Prayer", "2CH.7.14 EXO.17.11 EXO.17.12 2CH.7.15"),
+    (date(2027, 1, 31), "Brokenhearted Boldness", "MAT.9.36 MAT.9.37-38 ACT.4.29 ACT.4.31"),
+]
+
+
+def awake_az(d):
+    """(week number, theme, verse list) for the Awake AZ series on date d, or None outside it."""
+    if not date(2027, 1, 3) <= d <= date(2027, 2, 6):
+        return None
+    i = max([0] + [i for i, (start, _, _) in enumerate(AWAKE_AZ) if d >= start])
+    return i + 1, AWAKE_AZ[i][1], AWAKE_AZ[i][2].split()
 
 # Book names people type -> USFM code, for verses=John 3:16; Phil 4:13
 BOOKS = {}
@@ -1518,10 +1745,10 @@ def build(qs):
     now = datetime.now(tz)
     today = now.date()
     # date=YYYY-MM-DD: the phone's own date, which the Shortcut can add to the link, so the verse
-    # follows the phone wherever it is. Only a day either side of now is accepted.
+    # follows the phone wherever it is. Up to a month back (history page) or a day ahead.
     try:
         asked = date.fromisoformat(q.get("date", ""))
-        if abs((asked - today).days) <= 1:
+        if -31 <= (asked - today).days <= 1:  # back a month for the history page
             today = asked
     except ValueError:
         pass
@@ -1540,8 +1767,13 @@ def build(qs):
 
     # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
     top = _num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float)
-    opts = dict(w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3200),
-                theme=theme, seed=seed, layout=layout, top=top, day=today,
+    size = dict(w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3200), top=top)
+    if q.get("format") == "story":  # for sharing: Instagram/Facebook story size, no clock to clear
+        size = dict(w=1080, h=1920, top=0.10, bottom=0.90)
+    cal = tuple(x for x in q.get("cal", "").split(",") if x in ("dots", "season", "countdown", "reading", "week"))
+    note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
+    opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night",
+                extras=cal, note=note, period_week=q.get("period") == "week", **size,
                 bg=q.get("bg") if HEX.match(q.get("bg", "")) else None,
                 fg=q.get("fg") if HEX.match(q.get("fg", "")) else None,
                 accent=q.get("accent") if HEX.match(q.get("accent", "")) else None)
@@ -1563,6 +1795,9 @@ def build(qs):
             version = next((b["id"] for b in avail if b["abbreviation"].upper() == version.upper()),
                            ids[0] if ids else VERSIONS[0])
         plan = parse_refs(q["verses"]) if q.get("verses") else PLANS.get(q.get("plan", ""))
+        if q.get("plan") == "awakeaz" and awake_az(today):
+            week, theme_name, plan = awake_az(today)
+            opts["series"] = f"Awake AZ · Week {week} · {theme_name}"
         passage = plan[seed % len(plan)] if plan else None
         try:
             text, ref = _verse(day, version, passage)
@@ -1577,6 +1812,38 @@ def build(qs):
                 raise
 
     return render(text, ref, **opts), ttl
+
+
+_history = {}  # date -> {"date", "text", "ref"}; past days never change, so keep them
+
+
+def history(version, days=30, today=None):
+    """The last `days` verses of the day, newest first, for /history.json."""
+    today = today or datetime.now(ZoneInfo(DEFAULT_TZ)).date()
+    want = [today - timedelta(days=i) for i in range(days)]
+
+    def one(d):
+        key = (d, version)
+        if key not in _history:
+            pid = _get(f"/verse-of-the-days/{d.timetuple().tm_yday}")["passage_id"]
+            text, ref = _passage(version, pid)
+            _history[key] = {"date": d.isoformat(), "text": _clean(text), "ref": ref}
+        return _history[key]
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(8) as ex:
+        out = list(ex.map(lambda d: _safe(one, d), want))
+    for k in [k for k in _history if k[0] < today - timedelta(days=40)]:
+        del _history[k]
+    return [x for x in out if x]
+
+
+def _safe(fn, *a):
+    try:
+        return fn(*a)
+    except Exception as e:  # noqa: BLE001
+        print("lamp: history entry failed:", repr(e))
+        return None
 
 
 def warm():
@@ -1617,9 +1884,15 @@ class handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
                 qs = {"status": ["1"], "_data": [json.dumps(warm())]}
-            if "versions" in qs or "status" in qs or "themes" in qs:
+            if "versions" in qs or "status" in qs or "themes" in qs or "history" in qs:
                 if "_data" in qs:
                     data, cache = json.loads(qs["_data"][0]), "no-store"
+                elif "history" in qs:  # /history.json -> the last 30 verses of the day
+                    avail = available_versions()
+                    ids = [b["id"] for b in avail]
+                    v = qs.get("version", [""])[0]
+                    data = history(v if v in ids else (ids[0] if ids else VERSIONS[0]))
+                    cache = "public, max-age=600, s-maxage=3600" if data else "no-store"
                 elif "themes" in qs:  # /themes.json -> photo styles, for the landing page swatches
                     data, cache = {"photos": list(PHOTOS)}, "public, max-age=3600, s-maxage=3600"
                 elif "status" in qs:  # /status.json -> setup check, never cached

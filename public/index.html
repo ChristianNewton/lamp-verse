@@ -79,6 +79,11 @@
   .colors { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 18px; }
   .color { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--fg); cursor: pointer; }
   .color input { width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
+  .checks .toggle { margin-top: 10px; }
+  .actions { display: flex; gap: 10px; margin: -8px 0 24px; flex-wrap: wrap; }
+  .ghost { padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--fg);
+           font: 14px var(--sans); cursor: pointer; text-decoration: none; }
+  .ghost:hover { border-color: var(--accent); }
   .more-btn { background: none; border: 0; padding: 8px 0 0; color: var(--muted); font: 14px var(--sans); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
   details.more { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
   details.more summary { cursor: pointer; color: var(--muted); font-size: 15px; margin-bottom: 4px; }
@@ -174,6 +179,7 @@
                 <option value="proverbs">Proverbs: wisdom for each day</option>
                 <option value="promises">Promises of God</option>
                 <option value="jesus">Words of Jesus</option>
+                <option value="awakeaz">Awake AZ series (January 2027)</option>
                 <option value="own">My own list…</option>
               </select>
             </div>
@@ -186,6 +192,17 @@
             <span>Same verse all week <small>(Sunday to Saturday, for memorizing)</small></span></label>
           <label class="toggle"><input type="checkbox" id="season-on">
             <span>Follow the church year <small>(Advent, Christmas, Lent and Easter styles in season)</small></span></label>
+          <label style="margin-top:20px">Calendar <small style="opacity:.7">(shown small under the verse)</small></label>
+          <div class="checks">
+            <label class="toggle"><input type="checkbox" data-cal="dots"><span>The year in dots <small>(a dot per day)</small></span></label>
+            <label class="toggle"><input type="checkbox" data-cal="season"><span>Church season <small>(e.g. Advent · Week 2)</small></span></label>
+            <label class="toggle"><input type="checkbox" data-cal="countdown"><span>Countdown to Christmas and Easter</span></label>
+            <label class="toggle"><input type="checkbox" data-cal="reading"><span>Bible in a year <small>(today's chapters)</small></span></label>
+          </div>
+          <label for="note" style="margin-top:20px">A line of your own <small style="opacity:.7">(optional, like "Pray for Mom")</small></label>
+          <input type="text" id="note" maxlength="60" placeholder="Shown small under the verse">
+          <label class="toggle"><input type="checkbox" id="night-on">
+            <span>Dim it at night <small>(a second, darker link for the evening)</small></span></label>
           <label class="toggle"><input type="checkbox" id="colors-on">
             <span>Choose my own colors</span></label>
           <div class="colors" id="colors" hidden>
@@ -203,6 +220,13 @@
           <input type="text" id="url" readonly aria-label="Your Lock Screen wallpaper link">
           <button class="copy" data-copy="url">Copy</button>
         </div>
+        <div id="night-field" hidden>
+          <label style="margin-top:14px">Night <small style="opacity:.7">(run this one from a second automation at Sunset)</small></label>
+          <div class="url">
+            <input type="text" id="night-url" readonly aria-label="Your night wallpaper link">
+            <button class="copy" data-copy="night-url">Copy</button>
+          </div>
+        </div>
         <details class="more">
           <summary>Want a matching Home Screen too?</summary>
           <p class="note" style="margin:0 0 8px">The same background, softened, with no text, so your apps stay easy to see.</p>
@@ -213,6 +237,11 @@
         </details>
       </section>
 
+      <div class="actions">
+        <button class="ghost" id="share">Share today's verse</button>
+        <a class="ghost" id="history-link" href="/history.html">Past verses</a>
+      </div>
+
       <section class="card" id="setup-ios">
         <h2>3. Set up the Shortcut</h2>
         <a class="btn" id="shortcut" href="#" hidden>Get the Lamp Shortcut</a>
@@ -221,6 +250,7 @@
           <li>Add <b>Get Contents of URL</b> and paste your link.</li>
           <li>Add <b>Set Wallpaper Photo</b>, choose <b>Lock Screen</b>, then expand it and turn off <b>Show Preview</b> and <b>Crop to Subject</b>.</li>
           <li>Tap the play button once to run it. iOS will ask for permission the first time.</li>
+          <li id="night-step" hidden>For the night version, make a second automation with <b>Sunset</b> as the trigger and your Night link, and add your morning link to the first one as usual.</li>
         </ol>
         <p class="note">Tip: choose a Lock Screen with no photo filter, so the colors stay true.
           For the Home Screen too, add a second <b>Get Contents of URL</b> with your Home Screen link and a
@@ -369,6 +399,11 @@
     const src = $("source").value;
     if (src === "own") { if ($("own").value.trim()) p.set("verses", $("own").value.trim()); }
     else if (src) p.set("plan", src);
+    const cal = [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
+    if (cal.length) p.set("cal", cal.join(","));
+    if ($("note").value.trim()) p.set("note", $("note").value.trim());
+    if (opts.mode) p.set("mode", opts.mode);
+    if (opts.format) { p.set("format", opts.format); p.delete("w"); p.delete("h"); p.delete("top"); }
     if ($("colors-on").checked) for (const c of ["fg", "accent", "bg"]) if (colors[c]) p.set(c, $(c).value.slice(1));
     const origin = location.hostname === "localhost" ? location.origin : `https://${location.host}`;
     return `${origin}/verse.png?${p}`;
@@ -387,6 +422,10 @@
     const url = link();
     $("url").value = url;
     $("home-url").value = link({ screen: "home" });
+    $("night-url").value = link({ mode: "night" });
+    $("night-field").hidden = !$("night-on").checked;
+    $("night-step").hidden = !$("night-on").checked;
+    $("history-link").href = "/history.html?" + new URL(url).searchParams;
     $("own-field").hidden = $("source").value !== "own";
     $("bg-field").hidden = !PLAIN.includes(theme);
     $("colors").hidden = !$("colors-on").checked;
@@ -416,6 +455,19 @@
   $("own").oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
   for (const c of ["fg", "accent", "bg"]) $(c).oninput = () => { colors[c] = true; update(); };
   $("colors-on").onchange = update;
+  $("night-on").onchange = update;
+  document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
+  $("note").oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
+  // share a story-sized image of today's verse: the share sheet where supported, otherwise open it
+  $("share").onclick = async () => {
+    const u = link({ format: "story" });
+    try {
+      const blob = await (await fetch(u)).blob();
+      const file = new File([blob], "lamp-verse." + (blob.type === "image/png" ? "png" : "jpg"), { type: blob.type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) return await navigator.share({ files: [file] });
+    } catch (e) { if (e.name === "AbortError") return; }
+    window.open(u, "_blank");
+  };
   for (const [btn, box] of [["more-themes", "themes"], ["more-layouts", "layouts"]]) {
     $(btn).onclick = () => {
       const open = $(btn).getAttribute("aria-expanded") !== "true";

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lamp · Past verses</title>
+<meta name="theme-color" content="#141416">
+<style>
+  :root { --bg: #141416; --card: #1c1c1f; --line: #2c2c30; --fg: #f2ede4; --muted: #9a9488; --accent: #e8b65a;
+          --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+          --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); line-height: 1.55; }
+  main { max-width: 680px; margin: 0 auto; padding: 56px 24px 64px; }
+  a { color: var(--accent); }
+  h1 { font-family: var(--serif); font-weight: 400; font-size: 44px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 36px; }
+  .day { border-top: 1px solid var(--line); padding: 22px 0; }
+  .date { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .text { font-family: var(--serif); font-size: 21px; margin: 8px 0 6px; }
+  .ref { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .ref a { margin-left: 12px; letter-spacing: 0; text-transform: none; font-size: 14px; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <a href="/" id="back">← Lamp</a>
+  <h1>Past verses</h1>
+  <p class="sub">The verse of the day for the last 30 days.</p>
+  <div id="list"><p class="empty">Loading…</p></div>
+</main>
+<script>
+  // the main page passes your wallpaper settings along, so "Wallpaper" shows that day in your style
+  const params = new URLSearchParams(location.search);
+  document.getElementById("back").href = "/";
+  const fmt = (iso) => new Date(iso + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  fetch("/history.json" + (params.get("version") ? "?version=" + encodeURIComponent(params.get("version")) : ""))
+    .then(r => r.ok ? r.json() : [])
+    .then(days => {
+      const list = document.getElementById("list");
+      list.textContent = "";
+      if (!days.length) { list.append(el("p", "empty", "Couldn't load past verses. Try again in a minute.")); return; }
+      for (const d of days) {
+        const p = new URLSearchParams(params);
+        p.set("date", d.date);
+        for (const k of ["plan", "verses", "period"]) p.delete(k);  // history is the verse of the day
+        const a = el("a", "", "Wallpaper");
+        a.href = "/verse.png?" + p;
+        a.target = "_blank";
+        const ref = el("div", "ref", d.ref);
+        ref.append(a);
+        const box = el("div", "day");
+        box.append(el("div", "date", fmt(d.date)), el("div", "text", d.text), ref);
+        list.append(box);
+      }
+    })
+    .catch(() => { document.getElementById("list").textContent = "Couldn't load past verses."; });
+</script>
+</body>
+</html>

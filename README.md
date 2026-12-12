@@ -41,12 +41,16 @@ stored on disk or in a database. A translation whose lookup fails is retried aft
 | `bg`, `fg`, `accent` | | custom background (plain styles), text and highlight colors, 6-digit hex without `#` |
 | `season` | | `1`: use the church season's style during Advent, Christmas, Lent and Easter |
 | `period` | | `week`: the same verse and art Sunday through Saturday, for memorizing |
-| `plan` | | `psalms`, `proverbs`, `promises` or `jesus`: one verse a day from a built-in list instead of YouVersion's pick |
+| `plan` | | `psalms`, `proverbs`, `promises` or `jesus`: one verse a day from a built-in list instead of YouVersion's pick. `awakeaz`: key verses from each weekend of the [Awake AZ](https://awakeaz.church) series (Jan 3 – Feb 6, 2027) with a *Week 2 · Repentance* line, then back to the verse of the day |
 | `verses` | | your own list, e.g. `John 3:16; Phil 4:13-14` (one a day, looping; unreadable entries are skipped) |
 | `screen` | | `home`: a matching Home Screen wallpaper, the background only, softened. Also at `/home.png` |
+| `cal` | | comma list, shown small under the verse: `dots` (the year, a row per month, a dot per day), `season` (e.g. *Advent · Week 2*), `countdown` (days until Christmas or Easter, in season), `reading` (Bible in a year, today's chapters and a progress bar), `week` (S M T W T F S; on automatically with `period=week`) |
+| `note` | | a short line of your own under the verse, up to 60 characters of plain text. Set `LAMP_NOTES=0` to turn this off |
+| `mode` | | `night`: a dark, dimmed version for a second automation at sunset (light styles swap to a dark one) |
+| `format` | | `story`: 1080 × 1920, for the page's Share button |
 | `w`, `h` | `1206`, `2622` | clamped to 600–1600 × 1000–3200, so Android sizes work too |
 | `tz` | `America/Phoenix` | IANA timezone; the landing page fills in the visitor's device time zone. Invalid values fall back to the default |
-| `date` | | `YYYY-MM-DD`, the phone's own date (a Shortcut can add it); accepted within a day of today, overrides `tz` |
+| `date` | | `YYYY-MM-DD`, the phone's own date (a Shortcut can add it); accepted from 31 days back to a day ahead, overrides `tz` |
 | `version` | first available | a Bible id or abbreviation (`KJV`) in `LAMP_VERSIONS` and usable by your key; otherwise the default is used |
 | `top` | `0.30` (`0.40` with widgets) | share of the screen kept clear for the clock (0.1–0.55). The page uses `0.36` for Android phones |
 
@@ -98,6 +102,11 @@ environment variable, redeploy so it takes effect.
 ### 4. Shareable Shortcut (optional)
 Build the automation once on your iPhone, share it with **Copy iCloud Link**, and paste the link into
 `SHORTCUT_URL` at the bottom of `public/index.html` to show a "Get the Lamp Shortcut" button.
+
+### Past verses
+
+`/history.html` lists the last 30 verses of the day (from `/history.json`), each with a link to that
+day's wallpaper in your style.
 
 ### Android
 

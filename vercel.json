@@ -24,6 +24,10 @@
     {
       "source": "/warm",
       "destination": "/api/wallpaper?warm=1"
+    },
+    {
+      "source": "/history.json",
+      "destination": "/api/wallpaper?history=1"
     }
   ],
   "functions": {

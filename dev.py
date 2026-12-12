@@ -48,8 +48,10 @@ class Dev(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
-        if u.path in ("/versions.json", "/themes.json"):
-            data = wallpaper.available_versions() if u.path == "/versions.json" else {"photos": list(wallpaper.PHOTOS)}
+        if u.path in ("/versions.json", "/themes.json", "/history.json"):
+            data = (wallpaper.available_versions() if u.path == "/versions.json" else
+                    wallpaper.history(wallpaper.available_versions()[0]["id"]) if u.path == "/history.json" else
+                    {"photos": list(wallpaper.PHOTOS)})
             body = json.dumps(data).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
