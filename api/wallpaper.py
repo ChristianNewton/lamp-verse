@@ -677,6 +677,10 @@ def _art_photo(path, w, h, rng):
     Small photos get a touch of blur and grain so upscaling doesn't show. Text color follows the
     photo's brightness."""
     src = Image.open(path).convert("RGB")
+    # trim the edges first: screenshots and exports often carry a 1-2 px border, which turns into
+    # a visible line once a small photo is stretched to phone size
+    t = max(3, round(min(src.size) * 0.012))
+    src = src.crop((t, t, src.width - t, src.height - t))
     sw, sh = src.size
     if sw / sh > w / h:
         cw = int(sh * w / h)
