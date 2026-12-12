@@ -8,7 +8,9 @@ Query params (all optional, invalid values fall back to defaults):
   version     YouVersion Bible id, must be in LAMP_VERSIONS (default: the first, 111 = NIV)
 
 GET /versions.json (-> /api/wallpaper?versions=1) lists the translations offered.
-  theme       dark | light | sepia | night  (default dark)
+  layout      classic | framed | bold | elegant  (typography; default classic)
+  theme       plain: dark | light | sepia | night  (default dark)
+              art:   dawn | alpine | starlight | ocean | aurora | linen | marble  (scene changes daily)
   bg, fg      override colors, hex without '#', e.g. bg=1b1b1f&fg=f5efe6
   widgets     1 if you use Lock Screen widgets under the clock: moves the verse lower
   top         fraction of the screen to keep clear for the clock (default 0.30, 0.40 with widgets)
@@ -19,7 +21,9 @@ Env: YVP_APP_KEY (required, from https://platform.youversion.com),
 """
 import io
 import json
+import math
 import os
+import random
 import re
 import time
 import urllib.error
@@ -29,7 +33,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 API = "https://api.youversion.com/v1"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -273,45 +277,544 @@ def _wrap(draw, text, font, max_w):
     return lines
 
 
-def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30):
-    bg_c, fg_c, muted = THEMES.get(theme, THEMES["dark"])
-    bg_c, fg_c = "#" + (bg or bg_c), "#" + (fg or fg_c)
-    muted = "#" + muted if not fg else fg_c
+# ---------------------------------------------------------------- art backgrounds
+# Original, procedurally drawn scenes. Each one is seeded by the date, so the picture changes a
+# little every day (different ridges, stars, colors) while keeping its character.
 
-    img = Image.new("RGB", (w, h), bg_c)
+def _hex(c):
+    c = c.lstrip("#")
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _mix(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def _gradient(w, h, stops):
+    """Vertical gradient. stops: [(position 0..1, '#rrggbb'), ...]"""
+    stops = [(p, _hex(c)) for p, c in stops]
+    col = []
+    for i in range(512):
+        t = i / 511
+        for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+            if p0 <= t <= p1:
+                col.append(_mix(c0, c1, (t - p0) / max(p1 - p0, 1e-6)))
+                break
+        else:
+            col.append(stops[-1][1] if t > stops[-1][0] else stops[0][1])
+    strip = Image.new("RGB", (1, 512))
+    strip.putdata(col)
+    return strip.resize((w, h), Image.BILINEAR)
+
+
+def _glow(img, cx, cy, radius, color, strength=1.0):
+    """Soft radial light added onto img."""
+    w, h = img.size
+    g = Image.radial_gradient("L").resize((int(radius * 2), int(radius * 2)), Image.BILINEAR)
+    # radial_gradient reaches 255 only in the corners; rescale so it fades to 0 at the circle's edge
+    g = g.point(lambda v: int((max(0.0, 1 - v / 181) ** 2) * 255 * strength))
+    layer = Image.new("RGB", (w, h), color)
+    mask = Image.new("L", (w, h), 0)
+    mask.paste(g, (int(cx - radius), int(cy - radius)))
+    return Image.composite(layer, img, mask)
+
+
+def _ridge(rng, w, base, amp, n=900):
+    """A natural-looking mountain/hill line: a few random sine waves added together."""
+    waves = [(rng.uniform(0.6, 1.6) * k, rng.uniform(0, 6.28), amp / k ** 1.6) for k in (1, 2, 4, 8, 16)]
+    pts = []
+    for i in range(n + 1):
+        x = w * i / n
+        u = i / n * 6.28
+        y = base - sum(a * math.sin(f * u + p) for f, p, a in waves)
+        pts.append((x, y))
+    return pts
+
+
+def _grain(img, amount=10):
+    noise = Image.effect_noise(img.size, 40).convert("RGB")
+    return Image.blend(img, noise, amount / 255)
+
+
+def _art_dawn(w, h, rng):
+    pal = rng.choice([
+        ("#1d2b53", "#7e5a8c", "#f09a7a", "#ffd9a0"),
+        ("#14254a", "#5b6aa8", "#e89aa0", "#ffe3b8"),
+        ("#20213f", "#8a4f7d", "#f2a65a", "#ffe8a8"),
+    ])
+    img = _gradient(w, h, [(0, pal[0]), (0.45, pal[1]), (0.75, pal[2]), (1, pal[3])])
+    img = _glow(img, w * rng.uniform(0.35, 0.65), h * 0.78, w * 0.75, pal[3], 0.9)
     d = ImageDraw.Draw(img)
+    for i, (base, amp, t) in enumerate([(0.84, 0.05, 0.25), (0.89, 0.04, 0.5), (0.95, 0.03, 0.8)]):
+        c = _mix(_hex(pal[1]), _hex("#120c1f"), t)
+        d.polygon(_ridge(rng, w, h * base, h * amp) + [(w, h), (0, h)], fill=c)
+    return _grain(img, 8), "#fff8ef", "#f6dcc8", True
 
-    margin = int(w * 0.11)
-    max_w = w - 2 * margin
-    area_top, area_bot = int(h * top), int(h * 0.86)   # keep clear of clock & flashlight/camera
-    max_h = area_bot - area_top
 
+def _art_alpine(w, h, rng):
+    pal = rng.choice([
+        ("#0f1a2e", "#2c4a6e", "#8fb3cf"),
+        ("#141a2b", "#3d3f6e", "#b3a6d6"),
+        ("#0e1f24", "#2e5a5e", "#9cc8c0"),
+    ])
+    img = _gradient(w, h, [(0, pal[0]), (0.55, pal[1]), (0.8, pal[2]), (1, pal[2])])
+    img = _glow(img, w * rng.uniform(0.2, 0.8), h * 0.2, w * 0.12, "#f4f1e8", 1.0)  # moon
+    img = _glow(img, w * 0.5, h * 0.7, w * 0.9, pal[2], 0.35)
+    d = ImageDraw.Draw(img)
+    layers = 5
+    for i in range(layers):
+        t = i / (layers - 1)
+        base = h * (0.80 + 0.045 * i)
+        c = _mix(_hex(pal[2]), _hex(pal[0]), 0.25 + 0.7 * t)
+        d.polygon(_ridge(rng, w, base, h * (0.05 - 0.007 * i)) + [(w, h), (0, h)], fill=c)
+    return _grain(img, 7), "#f4f6fa", "#c4d0de", True
+
+
+def _art_starlight(w, h, rng):
+    pal = rng.choice([("#05070f", "#141a3a", "#2a2457"), ("#04080c", "#0f2236", "#1e3a4f")])
+    img = _gradient(w, h, [(0, pal[0]), (0.6, pal[1]), (1, pal[2])])
+    # a faint band of the milky way
+    band = Image.new("L", (w // 6, h // 6), 0)
+    bd = ImageDraw.Draw(band)
+    a = rng.uniform(-0.6, 0.6)
+    for _ in range(260):
+        t = rng.random()
+        x = w / 6 * (0.5 + (t - 0.5) * 1.6)
+        y = h / 6 * (0.15 + t * 0.55) + a * (x - w / 12)
+        r = rng.uniform(4, 22)
+        bd.ellipse([x - r, y - r, x + r, y + r], fill=rng.randint(8, 30))
+    band = band.filter(ImageFilter.GaussianBlur(12)).resize((w, h), Image.BILINEAR)
+    img = Image.composite(Image.new("RGB", (w, h), "#b9c3ff"), img, band)
+    stars = Image.new("L", (w, h), 0)
+    sd = ImageDraw.Draw(stars)
+    for _ in range(int(w * h / 4200)):
+        x, y = rng.uniform(0, w), rng.uniform(0, h * 0.95)
+        r = rng.choice([0.8, 1, 1.2, 1.5, 2, 2.6]) * w / 1200
+        sd.ellipse([x - r, y - r, x + r, y + r], fill=rng.randint(90, 255))
+    glow = stars.filter(ImageFilter.GaussianBlur(w / 300))
+    img = Image.composite(Image.new("RGB", (w, h), "#ffffff"), img, Image.blend(stars, glow, 0.5))
+    d = ImageDraw.Draw(img)
+    d.polygon(_ridge(rng, w, h * 0.95, h * 0.025) + [(w, h), (0, h)], fill="#03040a")
+    return img, "#f3f4ff", "#b8bedb", True
+
+
+def _art_ocean(w, h, rng):
+    pal = rng.choice([
+        ("#0b2a3c", "#1d5c74", "#6fb3c2", "#f3d9b1"),
+        ("#0c1f3a", "#22507e", "#8ab7d9", "#f6e1c3"),
+        ("#0d2b2b", "#1f6461", "#79b9a8", "#f2dfb5"),
+    ])
+    hz = rng.uniform(0.74, 0.78)  # horizon below the verse
+    sky = _gradient(w, h, [(0, pal[1]), (hz - 0.05, pal[2]), (hz, pal[3]), (1, pal[3])])
+    sea = _gradient(w, h, [(0, pal[2]), (hz, pal[2]), (hz + 0.02, pal[1]), (1, pal[0])])
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rectangle([0, int(h * hz), w, h], fill=255)
+    img = Image.composite(sea, sky, mask)
+    img = _glow(img, w * rng.uniform(0.3, 0.7), h * hz, w * 0.6, pal[3], 0.6)
+    over = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(over)
+    y = h * hz + h * 0.01
+    k = 0
+    while y < h:
+        k += 1
+        amp = h * 0.003 * (1 + k * 0.25)
+        pts = _ridge(rng, w, y, amp, n=300)
+        od.line(pts, fill=(255, 255, 255, int(rng.uniform(14, 34))), width=max(1, int(w / 600 * (1 + k * 0.15))))
+        y += h * 0.012 * (1 + k * 0.18)
+    img = Image.alpha_composite(img.convert("RGBA"), over).convert("RGB")
+    return _grain(img, 7), "#ffffff", "#e6f1f3", True
+
+
+def _art_aurora(w, h, rng):
+    palettes = [
+        ["#2ad8a7", "#2a7fd8", "#8a4fe0", "#0f1530"],
+        ["#f08fb0", "#f4c36b", "#7f6bf0", "#1a1330"],
+        ["#58c4dd", "#b4f0c8", "#4b6fe0", "#0a1a2a"],
+    ]
+    cols = rng.choice(palettes)
+    sw, sh = w // 8, h // 8
+    small = Image.new("RGB", (sw, sh), cols[-1])
+    d = ImageDraw.Draw(small)
+    for _ in range(7):
+        c = rng.choice(cols[:-1])
+        x, y = rng.uniform(-0.2, 1.2) * sw, rng.uniform(-0.1, 1.1) * sh
+        r = rng.uniform(0.25, 0.6) * sw
+        d.ellipse([x - r, y - r * 1.6, x + r, y + r * 1.6], fill=c)
+    small = small.filter(ImageFilter.GaussianBlur(sw * 0.18))
+    img = small.resize((w, h), Image.BICUBIC)
+    img = Image.blend(img, Image.new("RGB", (w, h), cols[-1]), 0.25)
+    return _grain(img, 12), "#ffffff", "#eef0ff", True
+
+
+def _art_linen(w, h, rng):
+    base = rng.choice(["#efe8dc", "#eee6d6", "#f1ece3"])
+    img = Image.new("RGB", (w, h), base)
+    fibers = Image.effect_noise((w // 2, h // 2), 60).resize((w, h), Image.BILINEAR)
+    fibers = fibers.filter(ImageFilter.GaussianBlur(0.6))
+    img = Image.composite(Image.new("RGB", (w, h), "#a8987e"), img, fibers.point(lambda v: v // 9))
+    img = _glow(img, w / 2, h * 0.5, h * 0.8, "#fbf8f2", 0.5)
+    return _grain(img, 6), "#2f281f", "#7e6e58", False
+
+
+ART = {
+    "dawn": _art_dawn, "alpine": _art_alpine, "starlight": _art_starlight,
+    "ocean": _art_ocean, "aurora": _art_aurora, "linen": _art_linen,
+}
+
+
+def _art_marble(w, h, rng):
+    """Flowing, smoky marble like poured ink: fine streaks bent twice by smooth large-scale noise."""
+    import numpy as np
+    pal = rng.choice([
+        ("#0c0c0e", "#8a8a90"),   # charcoal
+        ("#0c0c0e", "#8a8a90"),
+        ("#0a0f1e", "#6d7fae"),   # ink blue
+        ("#140b16", "#93739a"),   # plum
+    ])
+    sw, sh = max(64, w // 3), max(64, h // 3)
+    gen = np.random.default_rng(rng.randrange(1 << 30))
+
+    def smooth(cells):  # soft random field with a few big features
+        small = gen.random((cells * sh // sw + 2, cells + 2))
+        up = Image.fromarray((small * 255).astype("uint8")).resize((sw, sh), Image.BICUBIC)
+        return np.asarray(up.filter(ImageFilter.GaussianBlur(sw / cells / 3)), dtype=float) / 255
+
+    yy, xx = np.mgrid[0:sh, 0:sw] / sw
+    a = rng.uniform(0, 3.14)
+    u = xx * math.cos(a) + yy * math.sin(a)
+    q = smooth(3) * 2.2 + smooth(6) * 0.8            # first warp: big lazy folds
+    r = smooth(4) * 1.6
+    f = u * 3 + q + np.sin((yy + q) * 4) * 0.35 + r * 0.6  # second warp: swirl the folds
+    t = np.sin(f * 7) * 0.5 + 0.5                        # broad folds
+    t = t ** 3 * 0.75 + (np.sin(f * 19) * 0.5 + 0.5) ** 6 * 0.25  # plus a few thin highlights
+    t = t * (0.35 + 0.65 * smooth(4))                    # smoky: some regions fade to black
+    t = np.clip(t, 0, 1)
+    lo, hi = np.array(_hex(pal[0]), float), np.array(_hex(pal[1]), float)
+    rgb = lo + (hi - lo) * t[..., None]
+    img = Image.fromarray(rgb.astype("uint8")).resize((w, h), Image.BICUBIC)
+    img = img.filter(ImageFilter.GaussianBlur(w / 700))
+    return _grain(img, 7), "#ffffff", "#d6d6dc", True
+
+
+ART["marble"] = _art_marble
+
+
+# ---------------------------------------------------------------- layouts
+# A layout turns (verse, reference) into a list of drawing operations inside a box. The renderer
+# draws them twice when needed: once into a blurred mask for the readability glow, once for real.
+# "accent" fills are painted with a two-color gradient (the brush-lettering look).
+
+STOP = set("""a an the and or but nor of to in on for with by at from as into upon unto is are was were
+be been am it its this that these those i you he she we they me him her us them my your his our
+their thy thee thou ye not no so if then than when who whom which what will shall would should may
+might can could do does did have has had let all also there here""".split())
+
+KEYWORDS = {w: 3 for w in """love loved life peace strong strength courageous light lamp grace hope
+faith joy eternal mighty salvation glory mercy rejoice shepherd refuge fortress wisdom kingdom truth
+righteousness forgiven forgive delight praise holy blessed beloved faithful heaven savior saviour rock
+comfort courage trust believe free freedom new rest""".split()}
+KEYWORDS.update({w: 2 for w in """god lord jesus christ spirit father heart soul word path way door
+seek find ask knock give gift grow world children prayer pray thanks thankful patient gentle kind
+good fear""".split()})
+
+
+def _bare(word):
+    return re.sub(r"[^\w’']", "", word).lower()
+
+
+def _emphasis(text):
+    """Pick a short phrase to feature, e.g. 'eternal life' or 'Be strong'.
+    Returns (before, phrase, after); phrase is '' if nothing suitable."""
+    words = text.split()
+    best, best_score = None, 0
+    for i, wd in enumerate(words):
+        sc = KEYWORDS.get(_bare(wd), 0)
+        if sc > best_score:  # the earliest of the strongest words
+            best, best_score = i, sc
+    if best is None:
+        cands = [(len(_bare(wd)), i) for i, wd in enumerate(words) if _bare(wd) not in STOP]
+        if not cands:
+            return text, "", ""
+        best = max(cands)[1]
+    start, end = best, best + 1
+    if start > 0 and not re.search(r"[,.;:!?]$", words[start - 1]):
+        prev = _bare(words[start - 1])
+        if prev not in STOP or prev in {"my", "be", "your", "his", "our", "thy"}:
+            start -= 1  # take the modifier too: "eternal life", "my strength", "Be strong"
+    if (end < len(words) and KEYWORDS.get(_bare(words[end]), 0) >= 2
+            and not re.search(r"[,.;:!?]$", words[end - 1])):
+        end += 1  # and a keyword right after it: "eternal life", "holy spirit"
+    phrase = words[start:end]
+    phrase[-1] = re.sub(r"[,;:”’\"]+$", "", phrase[-1])  # keep . ? ! on the phrase, drop the rest
+    phrase = [p.strip("“‘\"") for p in phrase]
+    return " ".join(words[:start]), " ".join(phrase), " ".join(words[end:])
+
+
+def _tw(dr, s, font, tr=0):
+    if not tr:
+        return dr.textlength(s, font=font)
+    return sum(dr.textlength(c, font=font) for c in s) + tr * max(len(s) - 1, 0)
+
+
+def _wrap_t(dr, text, font, max_w, tr=0):
+    lines, cur = [], ""
+    for wd in text.split():
+        trial = (cur + " " + wd).strip()
+        if _tw(dr, trial, font, tr) <= max_w or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = wd
+    if cur:
+        lines.append(cur)
+    if len(lines) > 1 and " " not in lines[-1]:
+        prev = lines[-2].rsplit(" ", 1)
+        if len(prev) == 2 and _tw(dr, prev[1] + " " + lines[-1], font, tr) <= max_w:
+            lines[-2], lines[-1] = prev[0], prev[1] + " " + lines[-1]
+    return lines
+
+
+def _fit(dr, s, name, weight, target_w, cap, tr_em=0.0):
+    """Font size at which s is exactly target_w wide (capped)."""
+    f = _font(name, 100, weight)
+    width = _tw(dr, s, f, 100 * tr_em) or 1
+    return max(12, min(cap, int(100 * target_w / width)))
+
+
+def _text(ops, y, s, font, fill, tr=0, x=None):
+    ops.append({"k": "text", "y": y, "s": s, "font": font, "fill": fill, "tr": tr, "x": x})
+
+
+def _lay_classic(dr, text, ref, w, box):
+    x0, y0, x1, y1 = box
+    max_w, max_h = x1 - x0, y1 - y0
     size = int(w * 0.072)
     while True:
         body = _font("verse", size, "Regular")
-        lines = _wrap(d, text, body, max_w)
-        lh = int(size * 1.45)
+        lines = _wrap_t(dr, text, body, max_w)
+        lh, gap = int(size * 1.45), int(size * 1.1)
         ref_size = max(int(size * 0.5), 22)
-        gap = int(size * 1.1)
         block_h = lh * len(lines) + 2 * gap + ref_size
         if block_h <= max_h or size <= 26:
             break
         size -= 2
-
-    refont = _font("ref", ref_size, "Medium")
-    y = area_top + (max_h - block_h) // 2
+    ops, y = [], 0
     for line in lines:
-        d.text((w / 2, y), line, font=body, fill=fg_c, anchor="ma")
+        _text(ops, y, line, body, "main")
         y += lh
     y += gap - int(size * 0.35)
-    # short rule, then the reference in spaced capitals
-    d.line([(w / 2 - w * 0.035, y), (w / 2 + w * 0.035, y)], fill=muted, width=max(2, w // 450))
+    ops.append({"k": "line", "y": y, "half": w * 0.035, "fill": "sub", "width": max(2, w // 450)})
     y += gap - int(size * 0.2)
-    _tracked(d, (w / 2, y), ref.upper(), refont, muted, tracking=ref_size * 0.14)
+    _text(ops, y, ref.upper(), _font("ref", ref_size, "Medium"), "sub", ref_size * 0.14)
+    return ops, block_h, size
+
+
+def _lay_framed(dr, text, ref, w, box):
+    """Spaced capitals inside a thin gradient frame, with the key phrase in brush lettering."""
+    before, phrase, after = _emphasis(text)
+    x0, y0, x1, y1 = box
+    fx0, fx1 = w * 0.08, w * 0.92
+    inner = (fx1 - fx0) * 0.84
+    max_h = y1 - y0
+    for s in range(int(w * 0.040), 14, -1):
+        caps = _font("sans", s, "SemiBold")
+        tr = s * 0.30
+        top_lines = _wrap_t(dr, before.upper(), caps, inner, tr)
+        bot_lines = _wrap_t(dr, after.upper(), caps, inner, tr)
+        ps = _fit(dr, phrase, "brush", None, inner, int(s * 3.6)) if phrase else 0
+        lh = int(s * 2.35)
+        pad = int(s * 2.6)
+        frame_h = pad * 2 + lh * (len(top_lines) + len(bot_lines)) + (int(ps * 1.25) if ps else 0) - int(s * 1.3)
+        ref_s = int(s * 1.7)
+        block_h = frame_h + int(s * 2.2) + int(ref_s * 1.2)
+        if block_h <= max_h:
+            break
+    ops = [{"k": "rect", "box": (fx0, 0, fx1, frame_h), "fill": "accent", "width": max(3, w // 300)}]
+    y = pad
+    for line in top_lines:
+        _text(ops, y, line, caps, "main", tr)
+        y += lh
+    if ps:
+        pf = _font("brush", ps)
+        y += int(ps * 0.05)
+        _text(ops, y - int(s * 0.6), phrase, pf, "accent")
+        y += int(ps * 1.2)
+    for line in bot_lines:
+        _text(ops, y, line, caps, "main", tr)
+        y += lh
+    _text(ops, frame_h + int(s * 2.2), ref, _font("brush", ref_s), "main")
+    return ops, block_h, s
+
+
+def _lay_bold(dr, text, ref, w, box):
+    """Stacked lines that each fill the width, mixing tall bold capitals, light capitals and brush
+    script; the key phrase is set largest."""
+    before, phrase, after = _emphasis(text)
+    x0, y0, x1, y1 = box
+    inner = (x1 - x0) * 1.04
+    max_h = y1 - y0
+    best = None
+    for target in range(15, 44, 2):  # characters per line: more per line = smaller type
+        def chunk(t):
+            out, cur = [], ""
+            for wd in t.split():
+                if cur and len(cur) + 1 + len(wd) > target:
+                    out.append(cur)
+                    cur = wd
+                else:
+                    cur = (cur + " " + wd).strip()
+            return out + ([cur] if cur else [])
+        lines = [(l, "sans") for l in chunk(before)]
+        if phrase:
+            lines.append((phrase, "condensed"))
+        lines += [(l, "sans") for l in chunk(after)]
+        if not lines:
+            break
+        if lines[0][1] == "sans" and len(lines) > 2:
+            lines[0] = (lines[0][0], "condensed")
+        rest = [i for i, (l, f) in enumerate(lines) if f == "sans"]
+        if len(rest) >= 2:  # one line in brush script for contrast
+            i = max(rest, key=lambda i: len(lines[i][0]))
+            lines[i] = (lines[i][0], "brush")
+        spec = []
+        for l, f in lines:
+            if f == "condensed":
+                s = _fit(dr, l.upper(), "condensed", None, inner, int(w * 0.30))
+                spec.append((l.upper(), ("condensed", None), s, int(s * 0.92), 0))
+            elif f == "brush":
+                s = _fit(dr, l, "brush", None, inner * 0.96, int(w * 0.10))
+                spec.append((l, ("brush", None), s, int(s * 1.25), 0))
+            else:
+                s = _fit(dr, l.upper(), "sans", "Light", inner, int(w * 0.085), 0.04)
+                spec.append((l.upper(), ("sans", "Light"), s, int(s * 1.28), s * 0.04))
+        ref_s = int(w * 0.055)
+        block_h = sum(sp[3] for sp in spec) + int(ref_s * 0.8) + int(ref_s * 1.3)
+        best = (spec, block_h, ref_s)
+        if block_h <= max_h:
+            break
+    spec, block_h, ref_s = best
+    scale = min(1.0, max_h / block_h)
+    ops, y = [], 0
+    for s_text, (name, weight), s, lh, tr in spec:
+        if scale < 1:
+            s, lh, tr = max(12, int(s * scale)), int(lh * scale), tr * scale
+        _text(ops, y, s_text, _font(name, s, weight), "main", tr)
+        y += lh
+    y += int(ref_s * 0.8 * scale)
+    _text(ops, y, ref, _font("brush", int(ref_s * scale)), "main")
+    return ops, int(block_h * scale), int(ref_s * scale)
+
+
+def _lay_elegant(dr, text, ref, w, box):
+    """The key phrase large in italic display serif, the rest small and widely spaced."""
+    before, phrase, after = _emphasis(text)
+    if not phrase:
+        return _lay_classic(dr, text, ref, w, box)
+    x0, y0, x1, y1 = box
+    inner, max_h = x1 - x0, y1 - y0
+    for s in range(int(w * 0.040), 14, -1):
+        small = _font("verse", s, "Regular")
+        tr = s * 0.16
+        top_lines = _wrap_t(dr, before, small, inner, tr)
+        bot_lines = _wrap_t(dr, after, small, inner, tr)
+        ps = _fit(dr, phrase, "display-italic", "Regular", inner, int(w * 0.17))
+        lh = int(s * 1.8)
+        ref_s = max(18, int(s * 0.85))
+        block_h = (lh * (len(top_lines) + len(bot_lines)) + int(ps * 1.25)
+                   + int(s * 2.6) + ref_s)
+        if block_h <= max_h:
+            break
+    ops, y = [], 0
+    for line in top_lines:
+        _text(ops, y, line, small, "main", tr)
+        y += lh
+    _text(ops, y, phrase, _font("display-italic", ps, "Regular"), "main")
+    y += int(ps * 1.25)
+    for line in bot_lines:
+        _text(ops, y, line, small, "main", tr)
+        y += lh
+    y += int(s * 2.6) - ref_s
+    _text(ops, y, ref.upper(), _font("ref", ref_s, "Medium"), "sub", ref_s * 0.3)
+    return ops, block_h, s
+
+
+LAYOUTS = {"classic": _lay_classic, "framed": _lay_framed, "bold": _lay_bold, "elegant": _lay_elegant}
+
+
+def _hgradient(w, h, c1, c2):
+    strip = Image.new("RGB", (512, 1))
+    a, b = _hex(c1), _hex(c2)
+    strip.putdata([_mix(a, b, i / 511) for i in range(512)])
+    return strip.resize((w, h), Image.BILINEAR)
+
+
+def _draw_ops(img, ops, oy, colors, solid=None):
+    """Draw layout ops onto img, shifted down by oy. solid: draw everything in one value (mask)."""
+    w, h = img.size
+    d = ImageDraw.Draw(img)
+    accent = None
+    for op in ops:
+        fill = solid if solid is not None else colors.get(op["fill"])
+        target, td = img, d
+        if solid is None and op["fill"] == "accent":
+            accent = accent or Image.new("L", (w, h), 0)
+            target, td, fill = accent, ImageDraw.Draw(accent), 255
+        if op["k"] == "text":
+            width = _tw(td, op["s"], op["font"], op["tr"])
+            x = op["x"] if op["x"] is not None else w / 2 - width / 2
+            if op["tr"]:
+                for c in op["s"]:
+                    td.text((x, oy + op["y"]), c, font=op["font"], fill=fill, anchor="la")
+                    x += td.textlength(c, font=op["font"]) + op["tr"]
+            else:
+                td.text((x, oy + op["y"]), op["s"], font=op["font"], fill=fill, anchor="la")
+        elif op["k"] == "line":
+            y = oy + op["y"]
+            td.line([(w / 2 - op["half"], y), (w / 2 + op["half"], y)], fill=fill, width=op["width"])
+        elif op["k"] == "rect":
+            bx0, by0, bx1, by1 = op["box"]
+            td.rectangle([bx0, oy + by0, bx1, oy + by1], outline=fill, width=op["width"])
+    if accent is not None:
+        img.paste(_hgradient(w, h, *colors["accent"]), (0, 0), accent)
+
+
+def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
+           layout="classic"):
+    shadow = False
+    if theme in ART:
+        img, fg_c, muted, shadow = ART[theme](w, h, random.Random(f"{theme}-{seed}"))
+        if fg:
+            fg_c = muted = "#" + fg
+    else:
+        bg_c, fg_c, muted = THEMES.get(theme, THEMES["dark"])
+        bg_c, fg_c = "#" + (bg or bg_c), "#" + (fg or fg_c)
+        muted = "#" + muted if not fg else fg_c
+        img = Image.new("RGB", (w, h), bg_c)
+
+    on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
+    colors = {"main": fg_c, "sub": muted,
+              "accent": ("#c2185b", "#e8590c") if on_light else ("#ff5fa2", "#ffa34d")}
+
+    margin = int(w * 0.11)
+    box = (margin, int(h * top), w - margin, int(h * 0.86))  # clear of the clock and bottom buttons
+    lay = LAYOUTS.get(layout, _lay_classic)
+    ops, block_h, size = lay(ImageDraw.Draw(img), text, ref, w, box)
+    oy = box[1] + max(0, (box[3] - box[1] - block_h) // 2)
+
+    if shadow:  # soft dark halo so light text stays readable over busy art
+        mask = Image.new("L", (w, h), 0)
+        _draw_ops(mask, ops, oy, colors, solid=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(max(size, 20) * 0.28)).point(lambda v: int(v * 0.42))
+        img.paste(Image.new("RGB", (w, h), "#000000"), (0, 0), mask)
+    _draw_ops(img, ops, oy, colors)
 
     buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
+    if theme in ART:  # grainy art compresses badly as PNG (~3 MB); JPEG keeps it ~0.25 MB
+        img.save(buf, "JPEG", quality=90, optimize=True, progressive=True)
+    else:
+        img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
 
 
 # ---------------------------------------------------------------- handler
@@ -370,7 +873,8 @@ def build(qs):
     png = render(
         text, ref,
         w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3000),
-        theme=q.get("theme", "dark"),
+        theme=q.get("theme", "dark"), seed=now.date().toordinal(),
+        layout=q.get("layout", "classic"),
         bg=q.get("bg") if HEX.match(q.get("bg", "")) else None,
         fg=q.get("fg") if HEX.match(q.get("fg", "")) else None,
         # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
@@ -400,7 +904,7 @@ class handler(BaseHTTPRequestHandler):
                 return
             png, ttl = build(qs)
             self.send_response(200)
-            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Type", "image/jpeg" if png[:2] == b"\xff\xd8" else "image/png")
             # CDN caches until local midnight, so the API is hit about once a day per variant
             self.send_header("Cache-Control", f"public, max-age=0, s-maxage={ttl}")
             self.end_headers()

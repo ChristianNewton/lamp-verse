@@ -54,7 +54,7 @@ class Dev(SimpleHTTPRequestHandler):
         elif u.path in ("/verse.png", "/api/wallpaper"):
             png, _ = wallpaper.build(urllib.parse.parse_qs(u.query))
             self.send_response(200)
-            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Type", "image/jpeg" if png[:2] == b"\xff\xd8" else "image/png")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(png)

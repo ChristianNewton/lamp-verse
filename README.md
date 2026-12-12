@@ -35,12 +35,14 @@ stored on disk or in a database. A translation whose lookup fails is retried aft
 ## URL options
 | param | default | notes |
 |---|---|---|
-| `theme` | `dark` | `dark`, `light`, `sepia`, `night` |
+| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic) |
+| `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble` |
+| `widgets` | | `1` if you use Lock Screen widgets: moves the verse below them |
 | `bg`, `fg` | | custom colors, 6-digit hex without `#` |
 | `w`, `h` | `1206`, `2622` | clamped to 600–1600 × 1000–3000 |
 | `tz` | `America/Chicago` | IANA timezone; invalid values fall back to the default |
 | `version` | first available | must be in `LAMP_VERSIONS` and usable by your key; otherwise the default is used |
-| `top` | `0.32` | share of the screen kept clear for the clock (0.1–0.5) |
+| `top` | `0.30` (`0.40` with widgets) | share of the screen kept clear for the clock (0.1–0.5) |
 
 ## Setup
 
@@ -69,11 +71,9 @@ abbreviation after the reference, and the page footer shows the selected transla
 NIV (Biblica) and CSB (Holman) have their own attribution rules, so check each license.
 
 ### 2. Fonts
-Add two openly licensed TrueType fonts (e.g. [Lora](https://fonts.google.com/specimen/Lora) from Google Fonts):
-- `fonts/verse.ttf`: verse text (e.g. Lora Italic)
-- `fonts/ref.ttf`: reference line (e.g. Lora Regular)
-
-Without them it falls back to Pillow's built-in sans font.
+Included in `fonts/`, all from Google Fonts under the SIL Open Font License (licenses alongside):
+Lora (`verse.ttf`), Montserrat (`sans.ttf`), Kaushan Script (`brush.ttf`),
+Playfair Display Italic (`display-italic.ttf`) and Bebas Neue (`condensed.ttf`).
 
 ### 3. Deploy on Vercel
 1. Import this repo at https://vercel.com/new (framework preset: **Other**).
