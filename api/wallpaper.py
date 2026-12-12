@@ -3,14 +3,25 @@ Lamp: verse-of-the-day lock screen wallpaper.
 
 GET /verse.png (-> /api/wallpaper) returns a PNG sized for the phone, with today's verse.
 Query params (all optional, invalid values fall back to defaults):
-  w, h        image size in px (default 1206x2622, iPhone 18 Pro)
-  tz          IANA timezone for "today" (default America/Chicago)
+  w, h        image size in px (default 1206x2622, iPhone 18 Pro; Android sizes work too)
+  tz          IANA timezone for "today" (default America/Phoenix; the page fills in the phone's own)
+  date        YYYY-MM-DD, the phone's date (the Shortcut can add it), overrides tz within a day
   version     YouVersion Bible id, must be in LAMP_VERSIONS (default: the first, 111 = NIV)
 
-GET /versions.json (-> /api/wallpaper?versions=1) lists the translations offered.
+GET /versions.json lists the translations offered; /themes.json lists photo styles;
+/status.json checks the setup; /warm is the daily cron that pre-renders common links.
   layout      classic | framed | bold | elegant | statement | sideways | lettered | orbit | keyword
+              | random (a different one each day)
   theme       plain: dark | light | sepia | night  (default dark)
-              art:   dawn | alpine | starlight | ocean | aurora | linen | marble | haze  (scene changes daily)
+              art:   dawn | alpine | starlight | ocean | aurora | linen | marble  (scene changes daily)
+              seasonal: advent | christmas | lent | easter;  photos: any file in backgrounds/ (e.g. haze)
+              random (a different style each day)
+  season      1 to switch to the church season's style during Advent, Christmas, Lent and Easter
+  period      week: the same verse and art Sunday through Saturday
+  plan        psalms | proverbs | promises | jesus  (instead of YouVersion's verse of the day)
+  verses      your own list, e.g. verses=John 3:16; Phil 4:13-14  (one a day, looping)
+  accent      hex color for the highlighted words
+  screen      home: a matching Home Screen wallpaper (the background only, softened)
   bg, fg      override colors, hex without '#', e.g. bg=1b1b1f&fg=f5efe6
   widgets     1 if you use Lock Screen widgets under the clock: moves the verse lower
   top         fraction of the screen to keep clear for the clock (default 0.30, 0.40 with widgets)
@@ -29,7 +40,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from zoneinfo import ZoneInfo
 
@@ -93,8 +104,9 @@ def status():
            "key_has_spaces_or_quotes": key != key.strip() or any(c in key for c in "\"' "),
            "versions": {}}
     for v in VERSIONS:
-        b = bible(v)
-        out["versions"][v] = f"ok: {b['abbreviation'] or b['title']}" if b else _failed_why.get(v, "unavailable")
+        b = resolve(v)
+        out["versions"][v] = (f"ok: {b['id']} {b['abbreviation'] or b['title']}" if b
+                              else _failed_why.get(KNOWN_IDS.get(v.upper(), v), "not licensed to this key"))
     try:
         out["verse_of_the_day"] = _get(f"/verse-of-the-days/{datetime.now().timetuple().tm_yday}")
     except Exception as e:  # noqa: BLE001
@@ -175,11 +187,35 @@ def _plain(s):
     return " ".join(re.sub(r"<[^>]+>", " ", str(s)).split())
 
 
+# Best-known ids, tried when the licensed list can't be read. CSB's id isn't certain, which is why
+# names are matched against the licensed list first.
+KNOWN_IDS = {"NIV": "111", "KJV": "1", "CSB": "1713"}
+
+
+def resolve(v):
+    """A configured version, given as an id ("111") or abbreviation ("NIV"), as metadata, or None.
+    Abbreviations are matched against the Bibles this key is licensed for, so a translation shows
+    up as soon as its license is accepted, whatever its id."""
+    if v.isdigit():
+        return bible(v)
+    want = v.upper()
+    try:
+        for b in english_bibles():
+            if b["abbreviation"].upper() == want:
+                return b
+    except Exception as e:  # noqa: BLE001
+        print("lamp: couldn't list licensed bibles:", repr(e))
+    return bible(KNOWN_IDS[want]) if want in KNOWN_IDS else None
+
+
 def available_versions():
     """The configured versions this key can actually use, in configured order. If none of them
     work (e.g. licenses not accepted yet), fall back to the English Bibles the key is licensed for,
     so the site keeps working."""
-    found = [b for b in (bible(v) for v in VERSIONS) if b]
+    found = []
+    for b in (resolve(v) for v in VERSIONS):
+        if b and b["id"] not in [f["id"] for f in found]:
+            found.append(b)
     if found:
         return found
     try:
@@ -499,23 +535,162 @@ def _art_marble(w, h, rng):
 ART["marble"] = _art_marble
 
 
+
+
+# ---------------------------------------------------------------- church seasons
+
+def easter(year):
+    """Western Easter Sunday (anonymous Gregorian algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7  # noqa: E741
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    return date(year, month, (h + l - 7 * m + 114) % 31 + 1)
+
+
+def advent_start(year):
+    """First Sunday of Advent: the fourth Sunday before Christmas."""
+    xmas = date(year, 12, 25)
+    return xmas - timedelta(days=((xmas.weekday() + 1) % 7 or 7) + 21)
+
+
+def season(d):
+    """'advent' | 'christmas' | 'lent' | 'easter' | None (Ordinary Time) for a date."""
+    if advent_start(d.year) <= d <= date(d.year, 12, 24):
+        return "advent"
+    if d >= date(d.year, 12, 25) or d <= date(d.year, 1, 5):
+        return "christmas"
+    e = easter(d.year)
+    if e - timedelta(days=46) <= d < e:  # Ash Wednesday to Holy Saturday
+        return "lent"
+    if e <= d <= e + timedelta(days=49):  # Easter to Pentecost
+        return "easter"
+    return None
+
+
+def _candle(img, cx, base, cw, ch, color, lit):
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([cx - cw / 2, base - ch, cx + cw / 2, base], radius=cw * 0.18, fill=color)
+    if lit:
+        fy = base - ch - cw * 0.55
+        img = _glow(img, cx, fy, cw * 3.2, "#ffb54d", 0.55)
+        d = ImageDraw.Draw(img)
+        d.ellipse([cx - cw * 0.16, fy - cw * 0.42, cx + cw * 0.16, fy + cw * 0.28], fill="#ffe2a6")
+    else:
+        d.line([(cx, base - ch), (cx, base - ch - cw * 0.25)], fill="#3a3040", width=max(2, int(cw * 0.06)))
+    return img
+
+
+def _art_advent(w, h, rng, day=None):
+    """Deep violet night with the Advent wreath's four candles, one more lit each Sunday."""
+    img = _gradient(w, h, [(0, "#0e0a1c"), (0.55, "#2a1642"), (1, "#0b0714")])
+    d = ImageDraw.Draw(img)
+    for _ in range(140):
+        x, y = rng.uniform(0, w), rng.uniform(0, h * 0.5)
+        r = rng.choice([1, 1, 1, 2]) * w / 1206
+        d.ellipse([x - r, y - r, x + r, y + r], fill=_mix((70, 60, 110), (230, 225, 255), rng.random()))
+    lit = 1
+    if day:
+        lit = max(1, min(4, (day - advent_start(day.year)).days // 7 + 1))
+    img = _glow(img, w / 2, h * 0.93, w * 0.55, "#5b2a6e", 0.5)
+    cw, gap, base = w * 0.04, w * 0.1, h * 0.965
+    colors = ["#5a3a8a", "#5a3a8a", "#c46a9a", "#5a3a8a"]  # the third Sunday's candle is rose
+    for i in range(4):
+        img = _candle(img, w / 2 + (i - 1.5) * gap, base, cw, h * (0.05 - 0.004 * abs(i - 1.5)), colors[i], i < lit)
+    return _grain(img, 8), "#f3ecff", "#c7b6e6", True
+
+
+def _art_christmas(w, h, rng, day=None):
+    """Midnight blue, falling snow, one bright star, a dark snowy hill."""
+    img = _gradient(w, h, [(0, "#060b1c"), (0.6, "#13254a"), (1, "#0a1428")])
+    sx, sy, sr = w * rng.uniform(0.68, 0.82), h * 0.215, w * 0.05
+    img = _glow(img, sx, sy, sr * 4, "#8fb3ff", 0.45)
+    snow = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(snow)
+    for _ in range(260):
+        x, y = rng.uniform(0, w), rng.uniform(0, h)
+        r = rng.choice([2, 2, 3, 4, 6]) * w / 1206
+        d.ellipse([x - r, y - r, x + r, y + r], fill=int(rng.uniform(80, 220)))
+    snow = snow.filter(ImageFilter.GaussianBlur(w / 900))
+    img.paste(Image.new("RGB", (w, h), "#eef3ff"), (0, 0), snow)
+    d = ImageDraw.Draw(img)
+    d.polygon(_sparkle_pts(sx, sy, sr), fill="#ffffff")
+    d.polygon([(x, y) for x, y in _sparkle_pts(sx, sy, sr * 0.55)], fill="#ffffff")
+    hill = _ridge(rng, w, h * 0.95, h * 0.02)
+    d.polygon(hill + [(w, h), (0, h)], fill="#c9d6ee")
+    return _grain(img, 7), "#f4f7ff", "#b8c8e6", True
+
+
+def _art_lent(w, h, rng, day=None):
+    """Quiet ash and muted violet, heavy grain, like rough paper."""
+    pal = rng.choice([("#2b2730", "#3d3542", "#1b181e"), ("#2a2a2c", "#3a3638", "#1a191b")])
+    img = _gradient(w, h, [(0, pal[0]), (0.5, pal[1]), (1, pal[2])])
+    img = _glow(img, w * rng.uniform(0.2, 0.8), h * 0.45, w * 0.9, "#6b5a78", 0.25)
+    return _grain(img, 16), "#ece6ee", "#a89cae", True
+
+
+def _art_easter(w, h, rng, day=None):
+    """Sunrise: warm light rising from below, soft rays, dark text on a light sky."""
+    img = _gradient(w, h, [(0, "#f8f2e8"), (0.55, "#fbe6c8"), (0.85, "#f6c88e"), (1, "#f1a96d")])
+    rays = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(rays)
+    cx, cy = w / 2, h * 1.02
+    for i in range(14):
+        a = math.radians(-170 + i * 160 / 13 + rng.uniform(-3, 3))
+        spread = math.radians(2.2)
+        far = h * 1.3
+        d.polygon([(cx, cy), (cx + far * math.cos(a - spread), cy + far * math.sin(a - spread)),
+                   (cx + far * math.cos(a + spread), cy + far * math.sin(a + spread))], fill=36)
+    rays = rays.filter(ImageFilter.GaussianBlur(w / 60))
+    img.paste(Image.new("RGB", (w, h), "#ffffff"), (0, 0), rays)
+    img = _glow(img, cx, h * 0.98, w * 0.7, "#fff7e0", 0.9)
+    return _grain(img, 6), "#3a2616", "#8a5a36", False
+
+
+SEASONAL = {"advent": _art_advent, "christmas": _art_christmas, "lent": _art_lent, "easter": _art_easter}
+ART.update(SEASONAL)
+
+
+# ---------------------------------------------------------------- photo backgrounds
+
 BG_DIR = os.path.join(HERE, "..", "backgrounds")
+PHOTOS = {}  # style name -> file. Every image dropped in backgrounds/ becomes a style named after it.
+for _f in sorted(os.listdir(BG_DIR)) if os.path.isdir(BG_DIR) else []:
+    _name, _ext = os.path.splitext(_f)
+    if _ext.lower() in (".jpg", ".jpeg", ".png", ".webp") and re.match(r"^[a-z0-9-]+$", _name) and _name not in ART:
+        PHOTOS[_name] = os.path.join(BG_DIR, _f)
 
 
-def _art_haze(w, h, rng):
-    """Your blue haze photo (backgrounds/haze.jpg). It's landscape, so a portrait-shaped slice is
-    cut from it, a different slice each day, and scaled up. It's already soft-focus, so upscaling
-    doesn't show; grain hides the JPEG blocks."""
-    src = Image.open(os.path.join(BG_DIR, "haze.jpg")).convert("RGB")
+def _art_photo(path, w, h, rng):
+    """A portrait slice of a photo, a different slice each day if the photo is wider than a phone.
+    Small photos get a touch of blur and grain so upscaling doesn't show. Text color follows the
+    photo's brightness."""
+    src = Image.open(path).convert("RGB")
     sw, sh = src.size
-    cw = min(sw, int(sh * w / h))
-    x = int(rng.uniform(0, sw - cw))
-    img = src.crop((x, 0, x + cw, sh)).resize((w, h), Image.BICUBIC)
-    img = img.filter(ImageFilter.GaussianBlur(w / 250))
-    return _grain(img, 9), "#eef1fb", "#9aa6c4", True
+    if sw / sh > w / h:
+        cw = int(sh * w / h)
+        x = int(rng.uniform(0, sw - cw))
+        src = src.crop((x, 0, x + cw, sh))
+    else:
+        ch = int(sw * h / w)
+        y = (sh - ch) // 2
+        src = src.crop((0, y, sw, y + ch))
+    scale = h / src.height
+    img = src.resize((w, h), Image.BICUBIC)
+    if scale > 2:
+        img = _grain(img.filter(ImageFilter.GaussianBlur(w / 250)), 9)
+    mid = img.crop((0, int(h * 0.3), w, int(h * 0.86))).resize((1, 1), Image.BOX).getpixel((0, 0))
+    light = sum(mid) / 3 > 150
+    return img, ("#1c1a18" if light else "#f4f2ee"), ("#4a453f" if light else "#c9c6c0"), not light
 
 
-ART["haze"] = _art_haze
+for _name, _path in PHOTOS.items():
+    ART[_name] = (lambda p: lambda w, h, rng, day=None: _art_photo(p, w, h, rng))(_path)
 
 
 # ---------------------------------------------------------------- layouts
@@ -526,47 +701,160 @@ ART["haze"] = _art_haze
 STOP = set("""a an the and or but nor of to in on for with by at from as into upon unto is are was were
 be been am it its this that these those i you he she we they me him her us them my your his our
 their thy thee thou ye not no so if then than when who whom which what will shall would should may
-might can could do does did have has had let all also there here""".split())
+might can could do does did have has had let all also there here because o oh says said therefore every
+whatever whoever just indeed very even yet now then thus""".split())
 
-KEYWORDS = {w: 3 for w in """love loved life peace strong strength courageous light lamp grace hope
-faith joy eternal mighty salvation glory mercy rejoice shepherd refuge fortress wisdom kingdom truth
-righteousness forgiven forgive delight praise holy blessed beloved faithful heaven savior saviour rock
-comfort courage trust believe free freedom new rest""".split()}
-KEYWORDS.update({w: 2 for w in """god lord jesus christ spirit father heart soul word path way door
-seek find ask knock give gift grow world children prayer pray thanks thankful patient gentle kind
-good fear""".split()})
+# How much a word is worth featuring. Names of God count for little alone (they're in most verses),
+# so "Mighty God" or "Lord" never beats the phrase the verse is actually about.
+WEIGHTS = {}
+for _wt, _ws in [
+    (5, """love loved loves life peace strong strength courageous courage light lamp grace hope faith joy
+           eternal salvation glory mercy shepherd refuge fortress wisdom kingdom truth righteousness forgiven
+           forgiveness delight holy blessed beloved faithful faithfulness heaven savior saviour rock comfort
+           trust free freedom rest still creation compassion compassions kindness gentleness patience
+           goodness redeemed redeemer refresh renew restore saved fearfully wonderfully shelter shield
+           courageous fearless victory overcome overcame born mighty everlasting"""),
+    (4, """heart soul spirit word path way door seek find ask knock gift grow children prayer pray thanks
+           thankful patient gentle kind good rejoice praise believe believes wings eagles soar morning
+           future plans purpose called chosen child son anxious anxiety afraid fear dismayed troubled
+           weary burdened cares new pure clean steadfast unfailing tower water bread fruit vine harvest
+           justly humbly mercy guard sing singing worship glad abide remain walk run home treasure
+           perfect humble encourage build near draw fight wait burdens carry fulfill glory declare
+           proclaim lift heavens heal healed healing listen obey serve generous forgive cheerful hands
+           shine bright precious mountains move whole complete content able power gospel medicine
+           endures endure forever heals brokenhearted wounds stand firm"""),
+    (1, "god lord jesus christ father"),
+]:
+    WEIGHTS.update({_w: _wt for _w in _ws.split()})
+
+# Well-known phrases, strongest first. The first one found in the verse is featured (translation
+# wording varies, so several spellings are listed). Lowercase; matched on word boundaries.
+PHRASES = """
+be strong and courageous|be strong and of good courage|be strong|be still|fearfully and wonderfully made|wonderfully made
+eternal life|everlasting life|new creation|new every morning|great is your faithfulness|great is thy faithfulness
+so loved the world|god is love|love is patient|love one another|love your neighbor|first loved us
+the way and the truth and the life|the way, the truth, and the life|i am the way|i am the resurrection|bread of life
+light of the world|living water|the good shepherd|my shepherd|prince of peace|a child is born|unto us a child is born
+good news of great joy|glory to god in the highest|immanuel|emmanuel
+perfect peace|the peace of god|my peace i give you|peace i leave with you|peace be with you
+do not be anxious|be anxious for nothing|do not worry|do not fear|fear not|do not be afraid|be not afraid
+he cares for you|cast all your anxiety|cast your burden|i will give you rest|give you rest
+hope and a future|plans to prosper you|renew their strength|wings like eagles|wings as eagles
+gives me strength|strengthens me|my strength|my refuge|my rock|my fortress|my salvation|my help|my light
+the joy of the lord|joy of the lord|fullness of joy|rejoice always|pray continually|pray without ceasing
+give thanks|in all circumstances|this is the day|rejoice and be glad|be glad|he will rejoice over you
+rejoice over you with singing|take great delight in you|great delight|delight yourself|the desires of your heart|delight yourself in the lord|delight in the lord
+trust in the lord|with all your heart|lean not on your own understanding|acknowledge him|straight paths
+guard your heart|a pure heart|a clean heart|create in me|a steadfast spirit|renew a right spirit
+seek first|seek his kingdom|kingdom of heaven|kingdom of god|ask and it will be given|seek and you will find
+knock and the door will be opened|works for the good|all things work together|all things are possible
+nothing is impossible|nothing will be impossible|by grace|through faith|the gift of god|free gift
+saved by grace|walk humbly|act justly|love mercy|do justice|love kindness|fruit of the spirit
+the holy spirit|holy spirit|born again|it is finished|he is risen|he has risen|the cross
+do not give up|not give up|do not lose heart|not grow weary|not become weary|run and not grow weary|run the race
+a fortified tower|a strong tower|my hiding place|under his wings|refuge and strength|ever-present help
+will not fall|will not be shaken|never leave you|never forsake you|with you wherever you go|i am with you
+i am with you always|lamp for my feet|lamp unto my feet|a lamp|the word of god|your word
+in the beginning|let there be light|the lord bless you|make his face shine|his love endures forever
+steadfast love|unfailing love|my soul glorifies the lord|my soul magnifies the lord|bless the lord
+taste and see|the lord is good|he restores my soul|still waters|green pastures|my cup overflows
+goodness and mercy|surely goodness|the light of life|the true vine|abide in me|remain in me
+more than conquerors|nothing can separate|separate us from the love|the love of god|love of christ
+new heaven|no more tears|wipe every tear|behold, i make all things new|making everything new
+jesus wept|the lord is my shepherd|the lord is my light
+draw near to god|draw near|he will lift you up|lift you up|build each other up|encourage one another
+carry each other's burdens|carry each other’s burdens|every good and perfect gift|perfect gift
+the heavens declare|the lord will fight for you|fight for you|take heart|wait for the lord
+done in love|bearing with one another in love|be completely humble|clothe yourselves|put on love
+the lord is near|cheerful giver|a cheerful heart|let your light shine|salt of the earth|preach the gospel
+humble yourselves|with all your might|work at it with all your heart
+""".replace("\n", "|").split("|")
+PHRASES = [p.strip() for p in PHRASES if p.strip()]
+
+_PUNCT_END = re.compile(r"[,.;:!?—–]+[”’\"']*$")
 
 
 def _bare(word):
-    return re.sub(r"[^\w’']", "", word).lower()
+    return re.sub(r"[^\w’']", "", word).lower().replace("’", "'")
 
 
-def _emphasis(text):
-    """Pick a short phrase to feature, e.g. 'eternal life' or 'Be strong'.
-    Returns (before, phrase, after); phrase is '' if nothing suitable."""
-    words = text.split()
-    best, best_score = None, 0
-    for i, wd in enumerate(words):
-        sc = KEYWORDS.get(_bare(wd), 0)
-        if sc > best_score:  # the earliest of the strongest words
-            best, best_score = i, sc
-    if best is None:
-        cands = [(len(_bare(wd)), i) for i, wd in enumerate(words) if _bare(wd) not in STOP]
-        if not cands:
-            return text, "", ""
-        best = max(cands)[1]
-    start, end = best, best + 1
-    if start > 0 and not re.search(r"[,.;:!?]$", words[start - 1]):
-        prev = _bare(words[start - 1])
-        if prev not in STOP or prev in {"my", "be", "your", "his", "our", "thy"}:
-            start -= 1  # take the modifier too: "eternal life", "my strength", "Be strong"
-    if (end < len(words) and KEYWORDS.get(_bare(words[end]), 0) >= 2
-            and not re.search(r"[,.;:!?]$", words[end - 1])):
-        end += 1  # and a keyword right after it: "eternal life", "holy spirit"
-    phrase = words[start:end]
-    phrase[-1] = re.sub(r"[,;:”’\"]+$", "", phrase[-1])  # keep . ? ! on the phrase, drop the rest
-    phrase = [p.strip("“‘\"") for p in phrase]
-    return " ".join(words[:start]), " ".join(phrase), " ".join(words[end:])
+def _tokens(text):
+    """Words with character offsets and whether a clause ends after them."""
+    return [(m.start(), m.end(), m.group(), bool(_PUNCT_END.search(m.group())))
+            for m in re.finditer(r"\S+", text)]
+
+
+def _split(text, s, e):
+    """(before, phrase, after) around text[s:e], tidying quotes and edge punctuation."""
+    phrase = text[s:e].strip().strip("“”‘’\"'")
+    phrase = re.sub(r"[,;:—–]+$", "", phrase)
+    after = text[e:].strip()
+    if not re.sub(r"[\W_]", "", after):  # nothing but punctuation left
+        after = ""
+    after = re.sub(r"^[\s,.;:!?—–”’\"']+", "", after)  # never start a line with stray punctuation
+    phrase = phrase.rstrip(".")  # a period looks stray on a featured phrase (keep ! and ?)
+    return text[:s].strip(), phrase, after
+
+
+def _emphasis(text, max_len=34):
+    """Pick the short phrase a verse is about, e.g. 'eternal life', 'Be strong and courageous',
+    'my shepherd', 'Prince of Peace'. max_len lets a layout ask for something shorter that its
+    design can set large. Returns (before, phrase, after); phrase is '' if nothing fits."""
+    low = text.lower().replace("’", "'")
+    toks = _tokens(text)
+    if len(toks) <= 3 and len(text) <= max_len + 1:  # "Jesus wept." is its own headline
+        return _split(text, 0, len(text))
+
+    # 1. a well-known phrase
+    for p in PHRASES:
+        m = re.search(r"(?<![\w'])" + re.escape(p) + r"(?![\w'])", low)
+        if m and len(p) <= max_len:
+            return _split(text, m.start(), m.end())
+
+    # 2. otherwise score every short span that stays inside one clause
+    words = [_bare(t[2]) for t in toks]
+    best, best_sc = None, 0.0
+    for i in range(len(toks)):
+        for n in range(1, 5):
+            j = i + n  # span is words[i:j]
+            if j > len(toks) or any(toks[k][3] for k in range(i, j - 1)):
+                break  # don't cross punctuation
+            span = words[i:j]
+            first, last = span[0], span[-1]
+            if last in STOP or (first in STOP and first not in {"be", "do", "my", "his", "your", "our"}):
+                continue
+            if toks[j - 1][1] - toks[i][0] > max_len:
+                break
+            if any(x in ("but", "or", "nor") for x in span):
+                continue
+            if "and" in span[1:-1] and not all(WEIGHTS.get(span[k - 1], 0) >= 4 and WEIGHTS.get(span[k + 1], 0) >= 4
+                                               for k in range(1, n - 1) if span[k] == "and"):
+                continue  # "heart and lean" isn't a phrase; "love and faithfulness" is
+            if n > 1 and WEIGHTS.get(last, 0) < 4:
+                continue  # end on a word that carries meaning
+            if n > 1 and WEIGHTS.get(first) == 1:
+                continue  # "endures forever", not "God endures forever"
+            if n >= 3 and sum(1 for x in span if x in STOP) > 1:
+                continue  # "way you will fulfill" is filler, not a phrase
+            content = [WEIGHTS.get(x, 2 if x not in STOP and len(x) > 3 else 0) for x in span]
+            sc = sum(content)
+            if first == "be" and n >= 2:
+                sc += 3  # a command: "Be still", "Be kind"
+            if first == "do" and n >= 3 and span[1] == "not":
+                sc += 3  # "Do not fear"
+            if n >= 2 and sum(1 for c in content if c >= 4) >= 2:
+                sc += 2  # two strong words together: "pure heart", "renew strength"
+            if n == 3 and span[1] == "of":
+                sc += 2  # titles: "Prince of Peace", "light of life"
+            if sum(1 for c in content if c) == 1 and max(content) <= 1:
+                sc -= 2  # never feature a bare "God" or "Lord"
+            sc -= 0.6 * max(0, n - 2) + 0.01 * i  # prefer short and early
+            if sc > best_sc:
+                best, best_sc = (i, j), sc
+    if not best:
+        return text, "", ""
+    i, j = best
+    return _split(text, toks[i][0], toks[j - 1][1])
 
 
 def _tw(dr, s, font, tr=0):
@@ -630,7 +918,7 @@ def _lay_classic(dr, text, ref, w, box):
 
 def _lay_framed(dr, text, ref, w, box):
     """Spaced capitals inside a thin gradient frame, with the key phrase in brush lettering."""
-    before, phrase, after = _emphasis(text)
+    before, phrase, after = _emphasis(text, 24)
     x0, y0, x1, y1 = box
     fx0, fx1 = w * 0.08, w * 0.92
     inner = (fx1 - fx0) * 0.84
@@ -689,7 +977,7 @@ def _lay_bold(dr, text, ref, w, box):
         lines += [(l, "sans") for l in chunk(after)]
         if not lines:
             break
-        if lines[0][1] == "sans" and len(lines) > 2:
+        if lines[0][1] == "sans" and len(lines) > 2 and len(lines[0][0]) >= 8:  # not "SO" filling a line
             lines[0] = (lines[0][0], "condensed")
         rest = [i for i, (l, f) in enumerate(lines) if f == "sans"]
         if len(rest) >= 2:  # one line in brush script for contrast
@@ -726,7 +1014,7 @@ def _lay_bold(dr, text, ref, w, box):
 
 def _lay_elegant(dr, text, ref, w, box):
     """The key phrase large in italic display serif, the rest small and widely spaced."""
-    before, phrase, after = _emphasis(text)
+    before, phrase, after = _emphasis(text, 20)
     if not phrase:
         return _lay_classic(dr, text, ref, w, box)
     x0, y0, x1, y1 = box
@@ -758,10 +1046,27 @@ def _lay_elegant(dr, text, ref, w, box):
 
 
 def _keyword(text):
-    """The single most important word, e.g. 'shepherd' from 'my shepherd'."""
+    """The one word (or very short phrase) to set huge, e.g. 'shepherd' from 'my shepherd'.
+    Never a word that flips the meaning: 'do not fear' stays whole rather than becoming FEAR."""
     _, phrase, _ = _emphasis(text)
-    words = [wd for wd in phrase.split() if _bare(wd) not in STOP] or phrase.split() or text.split()[:1]
-    return re.sub(r"[^\w’']", "", words[-1])
+    ws = [_bare(x) for x in phrase.split()]
+    if ws and ws[0] == "be" and len(ws) > 1 and WEIGHTS.get(ws[1], 0) >= 4:  # "Be strong" -> strong
+        return re.sub(r"[^\w’']", "", phrase.split()[1])
+    if {"not", "no", "never"} & set(ws):
+        if len(phrase) <= 14:
+            return phrase  # "do not fear", "Fear not"
+        rest = text.replace(phrase, " ")  # something positive from the rest of the verse
+        return _keyword_from(rest) or phrase
+    return _keyword_from(phrase or text)
+
+
+def _keyword_from(s):
+    words = [re.sub(r"[^\w’']", "", wd) for wd in s.split()]
+    words = [wd for wd in words if wd and _bare(wd) not in STOP and _bare(wd) not in ("fear", "afraid", "anxious")]
+    if not words:
+        return ""
+    # strongest word; on a tie the later one, which is usually the noun ("eternal life" -> life)
+    return max(reversed(words), key=lambda wd: WEIGHTS.get(_bare(wd), 2 if len(wd) > 3 else 0))
 
 
 def _lay_statement(dr, text, ref, w, box):
@@ -796,7 +1101,7 @@ def _lay_statement(dr, text, ref, w, box):
 
 def _lay_sideways(dr, text, ref, w, box):
     """The key phrase runs up the left edge in tall capitals; the verse sits beside it."""
-    _, phrase, _ = _emphasis(text)
+    _, phrase, _ = _emphasis(text, 26)
     word = (phrase or _keyword(text)).upper().rstrip(".!?")
     x0, y0, x1, y1 = box
     H = y1 - y0
@@ -828,7 +1133,7 @@ def _lay_sideways(dr, text, ref, w, box):
 def _lay_lettered(dr, text, ref, w, box):
     """Hand-lettered feel: the key phrase in brush script on a rising slant with a swash,
     framed by small spaced capitals."""
-    before, phrase, after = _emphasis(text)
+    before, phrase, after = _emphasis(text, 22)
     if not phrase:
         return _lay_classic(dr, text, ref, w, box)
     x0, y0, x1, y1 = box
@@ -873,21 +1178,22 @@ def _lay_lettered(dr, text, ref, w, box):
 def _lay_orbit(dr, text, ref, w, box):
     """The key phrase in heavy capitals inside a tilted orbit ring, with sparkles; the full verse
     small beneath."""
-    _, phrase, _ = _emphasis(text)
+    _, phrase, _ = _emphasis(text, 20)
     phrase = (phrase or _keyword(text)).upper().rstrip(".,;:")
     x0, y0, x1, y1 = box
     H = y1 - y0
     for scale in [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]:
         words = phrase.split()
         lines = [phrase] if len(words) < 3 else [" ".join(words[:len(words) // 2]), " ".join(words[len(words) // 2:])]
-        ps = int(min(_fit(dr, l, "sans", "Black", w * 0.62, int(w * 0.16)) for l in lines) * scale)
+        ps = int(min(_fit(dr, l, "sans", "Black", w * 0.52, int(w * 0.16)) for l in lines) * scale)
         pf = _font("sans", ps, "Black")
         plh = int(ps * 1.05)
-        rx = max(_tw(dr, l, pf) for l in lines) / 2 + ps * 1.1
-        ry = plh * len(lines) / 2 + ps * 0.6
+        # the ring is tilted, so it needs room above and below the words or it cuts through them
+        rx = max(_tw(dr, l, pf) for l in lines) / 2 * 1.22 + ps * 0.8
+        ry = max(plh * len(lines) / 2 + ps * 0.9, rx * 0.42)
         ring = Image.new("L", (int(rx * 2) + 20, int(ry * 2) + 20), 0)
         ImageDraw.Draw(ring).ellipse([10, 10, rx * 2 + 10, ry * 2 + 10], outline=255, width=max(3, w // 350))
-        ring = _rotate(ring, 16)
+        ring = _rotate(ring, 12)
         vs = max(16, int(w * 0.038 * scale))
         vf = _font("verse", vs, "Regular")
         vlines = _wrap_t(dr, text, vf, w * 0.78)
@@ -1040,10 +1346,12 @@ def _draw_ops(masks, ops, oy):
 
 
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
-           layout="classic"):
+           layout="classic", accent=None, home=False, day=None):
     shadow = False
     if theme in ART:
-        img, fg_c, muted, shadow = ART[theme](w, h, random.Random(f"{theme}-{seed}"))
+        rng = random.Random(f"{theme}-{seed}")
+        img, fg_c, muted, shadow = (ART[theme](w, h, rng, day=day) if theme in SEASONAL
+                                    else ART[theme](w, h, rng))
         if fg:
             fg_c = muted = "#" + fg
     else:
@@ -1052,8 +1360,15 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         muted = "#" + muted if not fg else fg_c
         img = Image.new("RGB", (w, h), bg_c)
 
+    if home:  # Home Screen: the same background, softened and dimmed so app icons stay readable
+        if theme in ART:
+            img = img.filter(ImageFilter.GaussianBlur(w / 40))
+            img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
+        return _encode(img, theme in ART)
+
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
-    accent = ("#c2185b", "#e8590c") if on_light else ("#ff5fa2", "#ffa34d")
+    accent = ((("#" + accent),) * 2 if accent else
+              ("#c2185b", "#e8590c") if on_light else ("#ff5fa2", "#ffa34d"))
 
     margin = int(w * 0.11)
     box = (margin, int(h * top), w - margin, int(h * 0.86))  # clear of the clock and bottom buttons
@@ -1072,8 +1387,12 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     if masks["accent"].getbbox():
         img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
 
+    return _encode(img, theme in ART)
+
+
+def _encode(img, art):
     buf = io.BytesIO()
-    if theme in ART:  # grainy art compresses badly as PNG (~3 MB); JPEG keeps it ~0.25 MB
+    if art:  # grainy art compresses badly as PNG (~3 MB); JPEG keeps it ~0.25 MB
         img.save(buf, "JPEG", quality=90, optimize=True, progressive=True)
     else:
         img.save(buf, "PNG", optimize=True)
@@ -1081,22 +1400,102 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
 
 
 
+# ---------------------------------------------------------------- reading plans
+
+# Built-in verse lists (USFM ids). One a day (or week), in order, looping.
+PLANS = {
+    "psalms": "PSA.4.8 PSA.16.11 PSA.18.2 PSA.19.14 PSA.23.1 PSA.27.1 PSA.28.7 PSA.30.5 PSA.31.24 PSA.32.8 "
+              "PSA.34.8 PSA.34.18 PSA.37.4 PSA.40.1 PSA.42.11 PSA.46.1 PSA.46.10 PSA.51.10 PSA.55.22 PSA.56.3 "
+              "PSA.62.1 PSA.73.26 PSA.90.12 PSA.91.1 PSA.103.12 PSA.118.24 PSA.119.105 PSA.121.1-2 PSA.136.1 "
+              "PSA.139.14 PSA.143.8",
+    "proverbs": "PRO.1.7 PRO.2.6 PRO.3.5-6 PRO.3.27 PRO.4.23 PRO.9.10 PRO.10.12 PRO.11.25 PRO.12.25 PRO.13.20 "
+                "PRO.14.30 PRO.15.1 PRO.16.3 PRO.16.9 PRO.16.24 PRO.17.17 PRO.17.22 PRO.18.10 PRO.18.21 PRO.19.21 "
+                "PRO.20.24 PRO.21.21 PRO.22.6 PRO.24.16 PRO.25.11 PRO.27.17 PRO.28.13 PRO.29.25 PRO.30.5 "
+                "PRO.31.25 PRO.31.30",
+    "promises": "JOS.1.9 ISA.40.31 ISA.41.10 ISA.43.2 ISA.26.3 ISA.54.10 JER.29.11 LAM.3.22-23 ZEP.3.17 DEU.31.6 "
+                "NUM.6.24-26 MAT.6.33 MAT.11.28 MAT.28.20 JHN.14.27 JHN.16.33 ROM.8.28 ROM.8.38-39 ROM.15.13 "
+                "2CO.5.17 2CO.12.9 GAL.6.9 EPH.2.8 PHP.4.6-7 PHP.4.13 PHP.4.19 HEB.13.5 JAS.1.5 1PE.5.7 1JN.1.9 "
+                "REV.21.4",
+    "jesus": "MAT.5.14 MAT.5.16 MAT.5.44 MAT.6.21 MAT.6.34 MAT.7.7 MAT.7.12 MAT.11.28 MAT.22.37 MAT.28.20 "
+             "MRK.10.27 MRK.12.31 LUK.6.31 LUK.6.38 LUK.9.23 LUK.12.32 JHN.3.16 JHN.6.35 JHN.8.12 JHN.8.32 "
+             "JHN.10.10 JHN.10.11 JHN.11.25 JHN.13.34 JHN.14.1 JHN.14.6 JHN.14.27 JHN.15.5 JHN.15.13 "
+             "JHN.16.33 ACT.20.35",
+}
+PLANS = {k: v.split() for k, v in PLANS.items()}
+
+# Book names people type -> USFM code, for verses=John 3:16; Phil 4:13
+BOOKS = {}
+for _code, _names in [
+    ("GEN", "genesis gen ge gn"), ("EXO", "exodus exod exo ex"), ("LEV", "leviticus lev le lv"),
+    ("NUM", "numbers num nu nm"), ("DEU", "deuteronomy deut deu dt"), ("JOS", "joshua josh jos"),
+    ("JDG", "judges judg jdg"), ("RUT", "ruth rut ru"), ("1SA", "1 samuel 1samuel 1 sam 1sam 1sa"),
+    ("2SA", "2 samuel 2samuel 2 sam 2sam 2sa"), ("1KI", "1 kings 1kings 1 kgs 1kgs 1ki"),
+    ("2KI", "2 kings 2kings 2 kgs 2kgs 2ki"), ("1CH", "1 chronicles 1chronicles 1 chr 1chr 1ch"),
+    ("2CH", "2 chronicles 2chronicles 2 chr 2chr 2ch"), ("EZR", "ezra ezr"), ("NEH", "nehemiah neh ne"),
+    ("EST", "esther esth est"), ("JOB", "job jb"), ("PSA", "psalms psalm ps psa pss"),
+    ("PRO", "proverbs prov pro pr prv"), ("ECC", "ecclesiastes eccl ecc ec qoh"),
+    ("SNG", "song of solomon song of songs song sng sos"), ("ISA", "isaiah isa is"),
+    ("JER", "jeremiah jer je"), ("LAM", "lamentations lam la"), ("EZK", "ezekiel ezek ezk eze"),
+    ("DAN", "daniel dan da dn"), ("HOS", "hosea hos ho"), ("JOL", "joel jol jl"), ("AMO", "amos amo am"),
+    ("OBA", "obadiah obad oba ob"), ("JON", "jonah jon"), ("MIC", "micah mic mi"),
+    ("NAM", "nahum nah nam na"), ("HAB", "habakkuk hab hb"), ("ZEP", "zephaniah zeph zep"),
+    ("HAG", "haggai hag hg"), ("ZEC", "zechariah zech zec"), ("MAL", "malachi mal ml"),
+    ("MAT", "matthew matt mat mt"), ("MRK", "mark mrk mk mar"), ("LUK", "luke luk lk"),
+    ("JHN", "john jhn jn joh"), ("ACT", "acts act ac"), ("ROM", "romans rom ro rm"),
+    ("1CO", "1 corinthians 1corinthians 1 cor 1cor 1co"), ("2CO", "2 corinthians 2corinthians 2 cor 2cor 2co"),
+    ("GAL", "galatians gal ga"), ("EPH", "ephesians eph"), ("PHP", "philippians phil php pp"),
+    ("COL", "colossians col"), ("1TH", "1 thessalonians 1thessalonians 1 thess 1thess 1th"),
+    ("2TH", "2 thessalonians 2thessalonians 2 thess 2thess 2th"), ("1TI", "1 timothy 1timothy 1 tim 1tim 1ti"),
+    ("2TI", "2 timothy 2timothy 2 tim 2tim 2ti"), ("TIT", "titus tit"), ("PHM", "philemon phlm phm"),
+    ("HEB", "hebrews heb"), ("JAS", "james jas jm"), ("1PE", "1 peter 1peter 1 pet 1pet 1pe"),
+    ("2PE", "2 peter 2peter 2 pet 2pet 2pe"), ("1JN", "1 john 1john 1 jn 1jn"), ("2JN", "2 john 2john 2 jn 2jn"),
+    ("3JN", "3 john 3john 3 jn 3jn"), ("JUD", "jude jud"), ("REV", "revelation revelations rev re rv"),
+]:
+    # multi-word names are listed with their spaces; split on the known short forms
+    for _n in re.findall(r"[123]?\s?[a-z]+(?: of [a-z]+)?", _names):
+        BOOKS[_n.replace(" ", "")] = _code
+    BOOKS[_code.lower()] = _code
+
+_REF = re.compile(r"^\s*([123]?\s*[A-Za-z][A-Za-z .]*?)\.?\s*(\d{1,3})\s*[:.]\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*$")
+
+
+def parse_refs(s):
+    """'John 3:16; Phil 4:13-14' -> ['JHN.3.16', 'PHP.4.13-14']. Unknown entries are skipped."""
+    out = []
+    for part in re.split(r"[;,\n|]", s)[:60]:
+        m = _REF.match(part)
+        if not m:
+            continue
+        code = BOOKS.get(re.sub(r"[\s.]", "", m.group(1)).lower())
+        if code:
+            end = f"-{m.group(4)}" if m.group(4) and int(m.group(4)) > int(m.group(3)) else ""
+            out.append(f"{code}.{int(m.group(2))}.{int(m.group(3))}{end}")
+    return out
+
+
 # ---------------------------------------------------------------- handler
 
 HEX = re.compile(r"^[0-9a-fA-F]{6}$")
-# Bible ids offered, in picker order. The first is the default. Ids your key isn't licensed
-# for are dropped automatically. NIV, CSB, KJV.
-DEFAULT_VERSIONS = "111,1713,1"
+DEFAULT_TZ = "America/Phoenix"
+# Translations offered, in picker order; the first is the default. Abbreviations or Bible ids.
+# Ones your key isn't licensed for are dropped automatically and appear once licensed.
+DEFAULT_VERSIONS = "NIV,CSB,KJV"
 VERSIONS = [v.strip() for v in os.environ.get("LAMP_VERSIONS", DEFAULT_VERSIONS).split(",") if v.strip()]
-_cache = {}  # (day, version) -> (text, ref); survives while the function stays warm
+_cache = {}  # (day, version, passage) -> (text, ref); survives while the function stays warm
 
 
-def _verse(day, version):
-    if (day, version) not in _cache:
+def _verse(day, version, passage=None):
+    """Today's verse of the day, or a given passage (from a plan or the visitor's own list)."""
+    key = (day, version, passage)
+    if key not in _cache:
         for k in [k for k in _cache if k[0] != day]:
             del _cache[k]
-        _cache[(day, version)] = verse_of_the_day(day, version)
-    return _cache[(day, version)]
+        if passage:
+            text, ref = _passage(version, passage)
+            _cache[key] = (_clean(text), ref)
+        else:
+            _cache[key] = verse_of_the_day(day, version)
+    return _cache[key]
 
 
 def _num(v, default, lo, hi, cast=int):
@@ -1106,54 +1505,124 @@ def _num(v, default, lo, hi, cast=int):
         return default
 
 
+RANDOM_THEMES = ["dark", "night", "sepia", "dawn", "alpine", "starlight", "ocean", "aurora", "linen", "marble"]
+RANDOM_LAYOUTS = [k for k in LAYOUTS if k != "classic"]
+
+
 def build(qs):
     q = {k: v[0] for k, v in qs.items()}
     try:
-        tz = ZoneInfo(q.get("tz", "America/Chicago"))
+        tz = ZoneInfo(q.get("tz", DEFAULT_TZ))
     except Exception:  # noqa: BLE001  bad/unknown timezone -> default
-        tz = ZoneInfo("America/Chicago")
+        tz = ZoneInfo(DEFAULT_TZ)
     now = datetime.now(tz)
+    today = now.date()
+    # date=YYYY-MM-DD: the phone's own date, which the Shortcut can add to the link, so the verse
+    # follows the phone wherever it is. Only a day either side of now is accepted.
+    try:
+        asked = date.fromisoformat(q.get("date", ""))
+        if abs((asked - today).days) <= 1:
+            today = asked
+    except ValueError:
+        pass
+    # period=week keeps the same verse and art Sunday through Saturday (for memorizing)
+    anchor = today - timedelta(days=(today.weekday() + 1) % 7) if q.get("period") == "week" else today
+    seed = anchor.toordinal()
+
+    theme, layout = q.get("theme", "dark"), q.get("layout", "classic")
+    pick = random.Random(f"surprise-{seed}")
+    if theme == "random":
+        theme = pick.choice(RANDOM_THEMES + list(PHOTOS))
+    if layout == "random":
+        layout = pick.choice(RANDOM_LAYOUTS)
+    if q.get("season") == "1" and season(today):  # church year: Advent, Christmas, Lent, Easter
+        theme = season(today)
+
+    # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
+    top = _num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float)
+    opts = dict(w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3200),
+                theme=theme, seed=seed, layout=layout, top=top, day=today,
+                bg=q.get("bg") if HEX.match(q.get("bg", "")) else None,
+                fg=q.get("fg") if HEX.match(q.get("fg", "")) else None,
+                accent=q.get("accent") if HEX.match(q.get("accent", "")) else None)
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
+    ttl = int((midnight - now).total_seconds())
+
+    if q.get("screen") == "home":
+        return render("", "", home=True, **opts), ttl
 
     # Custom text is for local testing only, so nobody can put their own words on your domain.
     if "text" in q and os.environ.get("LAMP_ALLOW_TEXT") == "1":
         text, ref = q["text"][:600], q.get("ref", "")[:60]
     else:
-        day = now.timetuple().tm_yday
+        day = anchor.timetuple().tm_yday
         avail = available_versions()
         ids = [b["id"] for b in avail]
         version = q.get("version", ids[0] if ids else VERSIONS[0])
-        if version not in ids:
-            version = ids[0] if ids else VERSIONS[0]
+        if version not in ids:  # also accept an abbreviation, e.g. version=KJV
+            version = next((b["id"] for b in avail if b["abbreviation"].upper() == version.upper()),
+                           ids[0] if ids else VERSIONS[0])
+        plan = parse_refs(q["verses"]) if q.get("verses") else PLANS.get(q.get("plan", ""))
+        passage = plan[seed % len(plan)] if plan else None
         try:
-            text, ref = _verse(day, version)
-        except Exception as e:  # noqa: BLE001  e.g. passage missing in that translation
-            avail = available_versions()
+            text, ref = _verse(day, version, passage)
+        except Exception as e:  # noqa: BLE001  e.g. bad reference, or missing in that translation
+            print(f"lamp: {version} {passage or 'votd'} failed:", repr(e))
             fallback = avail[0]["id"] if avail else version
-            if fallback == version:
+            if passage:  # a bad reference in a list falls back to the verse of the day
+                text, ref = _verse(day, version)
+            elif fallback != version:
+                text, ref = _verse(day, fallback)
+            else:
                 raise
-            print(f"lamp: {version} failed, falling back to {fallback}:", repr(e))
-            text, ref = _verse(day, fallback)
 
-    png = render(
-        text, ref,
-        w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3000),
-        theme=q.get("theme", "dark"), seed=now.date().toordinal(),
-        layout=q.get("layout", "classic"),
-        bg=q.get("bg") if HEX.match(q.get("bg", "")) else None,
-        fg=q.get("fg") if HEX.match(q.get("fg", "")) else None,
-        # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
-        top=_num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float),
-    )
-    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
-    return png, int((midnight - now).total_seconds())
+    return render(text, ref, **opts), ttl
+
+
+def warm():
+    """Run by the daily cron just after midnight US time: request the most common links once so
+    the CDN has them ready before anyone's morning automation runs."""
+    host = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL") or os.environ.get("LAMP_HOST")
+    if not host:
+        return {"warmed": 0, "note": "no production host known"}
+    avail = available_versions()
+    urls = []
+    for tz in ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles"]:
+        # same parameter order as the landing page builds, so the CDN cache keys match
+        p = {"theme": "dark", "tz": tz, "w": "1206", "h": "2622"}
+        if len(avail) > 1:
+            p["version"] = avail[0]["id"]
+        urls.append(f"https://{host}/verse.png?" + urllib.parse.urlencode(p))
+
+    def fetch(u):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "lamp-warm"}), timeout=25) as r:
+                return r.status
+        except Exception as e:  # noqa: BLE001
+            return str(e)[:80]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(5) as ex:
+        results = dict(zip(urls, ex.map(fetch, urls)))
+    return {"warmed": sum(1 for v in results.values() if v == 200), "results": results}
 
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            if "versions" in qs or "status" in qs:
-                if "status" in qs:  # /status.json -> setup check, never cached
+            if "warm" in qs:  # /warm, from the Vercel cron (sends CRON_SECRET when one is set)
+                secret = os.environ.get("CRON_SECRET")
+                if secret and self.headers.get("Authorization") != f"Bearer {secret}":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                qs = {"status": ["1"], "_data": [json.dumps(warm())]}
+            if "versions" in qs or "status" in qs or "themes" in qs:
+                if "_data" in qs:
+                    data, cache = json.loads(qs["_data"][0]), "no-store"
+                elif "themes" in qs:  # /themes.json -> photo styles, for the landing page swatches
+                    data, cache = {"photos": list(PHOTOS)}, "public, max-age=3600, s-maxage=3600"
+                elif "status" in qs:  # /status.json -> setup check, never cached
                     data, cache = status(), "no-store"
                 else:  # /versions.json -> list for the landing page picker
                     data = available_versions()

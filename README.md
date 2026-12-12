@@ -8,7 +8,7 @@ Live at **https://lamp.christiannewton.com**
 The landing page builds a personal link like
 
 ```
-https://lamp.christiannewton.com/verse.png?theme=dark&tz=America/Chicago&w=1206&h=2622
+https://lamp.christiannewton.com/verse.png?theme=dark&tz=America/Phoenix&w=1206&h=2622
 ```
 
 and an iOS Shortcut automation fetches it every morning and sets it as the lock screen.
@@ -35,14 +35,20 @@ stored on disk or in a database. A translation whose lookup fails is retried aft
 ## URL options
 | param | default | notes |
 |---|---|---|
-| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic), `statement` (huge left-aligned serif, reference curved around it), `sideways` (key phrase running up the left edge), `lettered` (key phrase in slanted brush script with a swash), `orbit` (key phrase inside a tilted ring with sparkles), `keyword` (verse small, one word huge beneath) |
-| `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`, `haze` (uses the photo in `backgrounds/haze.jpg`, a different slice each day) |
+| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic), `statement` (huge left-aligned serif, reference curved around it), `sideways` (key phrase running up the left edge), `lettered` (key phrase in slanted brush script with a swash), `orbit` (key phrase inside a tilted ring with sparkles), `keyword` (verse small, one word huge beneath), `random` (a different one each day) |
+| `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`. Seasonal: `advent` (a candle is lit each Sunday), `christmas`, `lent`, `easter`. Photos: every image in `backgrounds/` becomes a style named after its file (e.g. `haze`); drop in more to add styles. `random`: a different style each day |
 | `widgets` | | `1` if you use Lock Screen widgets: moves the verse below them |
-| `bg`, `fg` | | custom colors, 6-digit hex without `#` |
-| `w`, `h` | `1206`, `2622` | clamped to 600–1600 × 1000–3000 |
-| `tz` | `America/Chicago` | IANA timezone; invalid values fall back to the default |
-| `version` | first available | must be in `LAMP_VERSIONS` and usable by your key; otherwise the default is used |
-| `top` | `0.30` (`0.40` with widgets) | share of the screen kept clear for the clock (0.1–0.5) |
+| `bg`, `fg`, `accent` | | custom background (plain styles), text and highlight colors, 6-digit hex without `#` |
+| `season` | | `1`: use the church season's style during Advent, Christmas, Lent and Easter |
+| `period` | | `week`: the same verse and art Sunday through Saturday, for memorizing |
+| `plan` | | `psalms`, `proverbs`, `promises` or `jesus`: one verse a day from a built-in list instead of YouVersion's pick |
+| `verses` | | your own list, e.g. `John 3:16; Phil 4:13-14` (one a day, looping; unreadable entries are skipped) |
+| `screen` | | `home`: a matching Home Screen wallpaper, the background only, softened. Also at `/home.png` |
+| `w`, `h` | `1206`, `2622` | clamped to 600–1600 × 1000–3200, so Android sizes work too |
+| `tz` | `America/Phoenix` | IANA timezone; the landing page fills in the visitor's device time zone. Invalid values fall back to the default |
+| `date` | | `YYYY-MM-DD`, the phone's own date (a Shortcut can add it); accepted within a day of today, overrides `tz` |
+| `version` | first available | a Bible id or abbreviation (`KJV`) in `LAMP_VERSIONS` and usable by your key; otherwise the default is used |
+| `top` | `0.30` (`0.40` with widgets) | share of the screen kept clear for the clock (0.1–0.55). The page uses `0.36` for Android phones |
 
 ## Setup
 
@@ -51,23 +57,17 @@ Create an app at https://platform.youversion.com, copy the app key, and accept t
 translations you want to offer.
 
 ### Translations
-By default Lamp offers these, in this order (the first is the default), and **hides any your key can't use**:
+By default Lamp offers NIV (the default), CSB and KJV, in that order, and **hides any your key can't use**.
+They're matched **by abbreviation** against the English Bibles your key is licensed for, so each one
+appears on its own once you accept its license in the YouVersion portal, whatever its API id is. If the
+licensed list can't be read, the best-known ids are tried (NIV 111, KJV 1, CSB 1713).
 
-| id | translation |
-|---|---|
-| 111 | New International Version (NIV), default |
-| 1713 | Christian Standard Bible (CSB) |
-| 1 | King James Version (KJV) |
+If none of the configured ones work, Lamp falls back to the English Bibles your key *is* licensed for, so
+the site keeps working. `/status.json` shows what each one resolved to, what's licensed (`licensed_english`)
+and where NIV, CSB and KJV sit in the full catalog (`catalog_matches`).
 
-If NIV isn't licensed to your key, the next available translation becomes the default. If none of the
-configured ones work, Lamp falls back to the English Bibles your key *is* licensed for, so the site keeps
-working. `/status.json` lists those (`licensed_english`) and the catalog ids for NIV, CSB, KJV and others
-(`catalog_matches`). The API's ids don't always match bible.com's.
-
-These ids are bible.com's. Confirm them against your key with
-`curl --get -H "X-YVP-App-Key: $YVP_APP_KEY" --data-urlencode 'language_ranges[]=en' https://api.youversion.com/v1/bibles`,
-and set `LAMP_VERSIONS` (e.g. `111,1713,1`) to change the list or order. The wallpaper shows the
-abbreviation after the reference, and the page footer shows the selected translation's copyright line.
+Set `LAMP_VERSIONS` (e.g. `NIV,KJV` or `111,1`) to change the list or order. The wallpaper itself never
+shows the translation; the page footer shows the selected translation's copyright line.
 NIV (Biblica) and CSB (Holman) have their own attribution rules, so check each license.
 
 ### 2. Fonts
@@ -91,12 +91,23 @@ environment variable, redeploy so it takes effect.
 | env var | required | |
 |---|---|---|
 | `YVP_APP_KEY` | yes | YouVersion app key |
-| `LAMP_VERSIONS` | no | comma-separated Bible ids; default is the list above |
+| `LAMP_VERSIONS` | no | comma-separated abbreviations or Bible ids; default `NIV,CSB,KJV` |
+| `CRON_SECRET` | no | if set, `/warm` only runs for Vercel's cron |
 | `LAMP_ALLOW_TEXT` | no | `1` enables `?text=&ref=` for testing. Leave it off in production |
 
 ### 4. Shareable Shortcut (optional)
 Build the automation once on your iPhone, share it with **Copy iCloud Link**, and paste the link into
 `SHORTCUT_URL` at the bottom of `public/index.html` to show a "Get the Lamp Shortcut" button.
+
+### Android
+
+Android has no Shortcuts app; the landing page shows steps for MacroDroid (an HTTP Request saved to a
+file, then Set Wallpaper) when an Android phone is picked. Tasker works the same way.
+
+### Morning warm-up
+
+`vercel.json` runs `/warm` daily at 08:15 UTC (just after midnight in every US time zone). It requests the
+landing page's default link for the five US zones, so the CDN has them ready before morning automations run.
 
 ## Run locally
 ```bash

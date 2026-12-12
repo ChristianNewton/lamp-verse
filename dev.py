@@ -27,6 +27,9 @@ if not os.environ.get("YVP_APP_KEY"):
         calls["n"] += 1
         print(f"  fake API call #{calls['n']}: {path}")
         parts = path.strip("/").split("/")
+        if parts == ["bibles"]:  # licensed list, used to match NIV/CSB/KJV by name
+            off = os.environ.get("LAMP_FAKE_UNLICENSED", "").split(",")
+            return {"data": [{"id": int(i), "abbreviation": a, "title": t} for i, (a, t, _) in SAMPLE.items() if i not in off]}
         if parts[0] == "verse-of-the-days":
             return {"day": int(parts[1]), "passage_id": "PSA.119.105"}
         if parts[1] not in SAMPLE or parts[1] in os.environ.get("LAMP_FAKE_UNLICENSED", "").split(","):
@@ -45,8 +48,9 @@ class Dev(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
-        if u.path == "/versions.json":
-            body = json.dumps(wallpaper.available_versions()).encode()
+        if u.path in ("/versions.json", "/themes.json"):
+            data = wallpaper.available_versions() if u.path == "/versions.json" else {"photos": list(wallpaper.PHOTOS)}
+            body = json.dumps(data).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

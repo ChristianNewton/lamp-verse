@@ -12,11 +12,30 @@
     {
       "source": "/status.json",
       "destination": "/api/wallpaper?status=1"
+    },
+    {
+      "source": "/themes.json",
+      "destination": "/api/wallpaper?themes=1"
+    },
+    {
+      "source": "/home.png",
+      "destination": "/api/wallpaper?screen=home"
+    },
+    {
+      "source": "/warm",
+      "destination": "/api/wallpaper?warm=1"
     }
   ],
   "functions": {
     "api/wallpaper.py": {
-      "includeFiles": "{fonts,backgrounds}/**"
+      "includeFiles": "{fonts,backgrounds}/**",
+      "maxDuration": 60
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/warm",
+      "schedule": "15 8 * * *"
+    }
+  ]
 }
