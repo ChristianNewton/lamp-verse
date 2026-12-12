@@ -8,7 +8,7 @@ Query params (all optional, invalid values fall back to defaults):
   version     YouVersion Bible id, must be in LAMP_VERSIONS (default: the first, 111 = NIV)
 
 GET /versions.json (-> /api/wallpaper?versions=1) lists the translations offered.
-  layout      classic | framed | bold | elegant  (typography; default classic)
+  layout      classic | framed | bold | elegant | statement | sideways | lettered | orbit | keyword
   theme       plain: dark | light | sepia | night  (default dark)
               art:   dawn | alpine | starlight | ocean | aurora | linen | marble | haze  (scene changes daily)
   bg, fg      override colors, hex without '#', e.g. bg=1b1b1f&fg=f5efe6
@@ -499,29 +499,19 @@ def _art_marble(w, h, rng):
 ART["marble"] = _art_marble
 
 
+BG_DIR = os.path.join(HERE, "..", "backgrounds")
+
+
 def _art_haze(w, h, rng):
-    """Near-black with a soft, out-of-focus band of blue light, like a defocused night photo."""
-    pal = rng.choice([
-        # base top, base mid, base bottom, main glow, side glow, low glow
-        ("#0b0b13", "#101324", "#07090d", "#2a3c63", "#231c3d", "#0b2b32"),   # midnight blue
-        ("#0b0b13", "#101324", "#07090d", "#2a3c63", "#231c3d", "#0b2b32"),
-        ("#0d0a14", "#161126", "#08070d", "#3a2c63", "#2b1a3d", "#1a1f45"),   # violet
-        ("#090d10", "#0d1a1f", "#06090a", "#1f4c57", "#16304a", "#0e3a33"),   # deep teal
-    ])
-    img = _gradient(w, h, [(0, pal[0]), (0.55, pal[1]), (1, pal[2])])
-    sw, sh = max(32, w // 10), max(64, h // 10)
-    glow = Image.new("RGB", (sw, sh), "#000000")
-    d = ImageDraw.Draw(glow)
-    band = rng.uniform(0.56, 0.66)
-    blobs = [(pal[3], rng.uniform(0.35, 0.65), band, 0.6, 0.11),
-             (pal[3], rng.uniform(0.45, 0.8), band + 0.03, 0.22, 0.06),   # the brighter patch
-             (pal[3], rng.uniform(0.45, 0.8), band + 0.03, 0.14, 0.04),
-             (pal[4], rng.uniform(0.55, 0.85), band - 0.10, 0.5, 0.09),
-             (pal[5], rng.uniform(0.0, 0.25), band + 0.08, 0.4, 0.12)]
-    for color, cx, cy, rx, ry in blobs:
-        d.ellipse([(cx - rx) * sw, (cy - ry) * sh, (cx + rx) * sw, (cy + ry) * sh], fill=color)
-    glow = glow.filter(ImageFilter.GaussianBlur(sw * 0.22)).resize((w, h), Image.BICUBIC)
-    img = ImageChops.add(img, glow)  # light adds onto the dark base
+    """Your blue haze photo (backgrounds/haze.jpg). It's landscape, so a portrait-shaped slice is
+    cut from it, a different slice each day, and scaled up. It's already soft-focus, so upscaling
+    doesn't show; grain hides the JPEG blocks."""
+    src = Image.open(os.path.join(BG_DIR, "haze.jpg")).convert("RGB")
+    sw, sh = src.size
+    cw = min(sw, int(sh * w / h))
+    x = int(rng.uniform(0, sw - cw))
+    img = src.crop((x, 0, x + cw, sh)).resize((w, h), Image.BICUBIC)
+    img = img.filter(ImageFilter.GaussianBlur(w / 250))
     return _grain(img, 9), "#eef1fb", "#9aa6c4", True
 
 
@@ -767,7 +757,194 @@ def _lay_elegant(dr, text, ref, w, box):
     return ops, block_h, s
 
 
-LAYOUTS = {"classic": _lay_classic, "framed": _lay_framed, "bold": _lay_bold, "elegant": _lay_elegant}
+def _keyword(text):
+    """The single most important word, e.g. 'shepherd' from 'my shepherd'."""
+    _, phrase, _ = _emphasis(text)
+    words = [wd for wd in phrase.split() if _bare(wd) not in STOP] or phrase.split() or text.split()[:1]
+    return re.sub(r"[^\w’']", "", words[-1])
+
+
+def _lay_statement(dr, text, ref, w, box):
+    """Huge bold serif, left-aligned and sitting low; the reference curves around the first line."""
+    x0, y0, x1, y1 = box
+    H = y1 - y0
+    left, width = w * 0.08, w * 0.84
+    for s in range(int(w * 0.21), 20, -2):
+        f = _font("verse", s, "Bold")
+        lines = _wrap_t(dr, text, f, width)
+        lh = int(s * 1.02)
+        block = lh * len(lines)
+        if block <= H * 0.95 and max(_tw(dr, l, f) for l in lines) <= width:
+            break
+    ops = []
+    y = H - block
+    for i, line in enumerate(lines):
+        _text(ops, y + i * lh, line, f, "main", x=left)
+    rs = max(22, int(s * 0.3))
+    rf = _font("sans", rs, "Medium")
+    r = max(s * 0.5, _tw(dr, ref, rf, rs * 0.08) / 2.2)
+    end = left + _tw(dr, lines[0], f)
+    cx = end + r * 0.55
+    if cx + r + rs > w * 0.96:  # no room beside the first line: curve over its start instead
+        cx, cy, mid = left + r * 1.1, y - r * 0.35, -90
+    else:
+        cy, mid = y + s * 0.18, -50
+    ops.append({"k": "arc", "s": ref, "font": rf, "tr": rs * 0.08, "cx": cx, "cy": cy, "r": r,
+                "mid": mid, "fill": "sub"})
+    return ops, H, s
+
+
+def _lay_sideways(dr, text, ref, w, box):
+    """The key phrase runs up the left edge in tall capitals; the verse sits beside it."""
+    _, phrase, _ = _emphasis(text)
+    word = (phrase or _keyword(text)).upper().rstrip(".!?")
+    x0, y0, x1, y1 = box
+    H = y1 - y0
+    left = w * 0.06
+    s = _fit(dr, word, "condensed", None, H * 0.98, int(w * 0.42))
+    tile = _rotate(_text_tile(word, _font("condensed", s)), 90)
+    if tile.width > w * 0.34:  # short word, very thick: keep the column readable
+        tile = tile.resize((int(w * 0.34), int(tile.height * w * 0.34 / tile.width)), Image.BICUBIC)
+    ops = [{"k": "tile", "img": tile, "x": left, "y": (H - tile.height) / 2, "fill": "accent"}]
+    col_x = left + tile.width + w * 0.06
+    col_w = w * 0.94 - col_x
+    for vs in range(int(w * 0.062), 14, -1):
+        vf = _font("verse", vs, "Regular")
+        lines = _wrap_t(dr, text, vf, col_w)
+        lh = int(vs * 1.38)
+        rs = max(16, int(vs * 0.55))
+        block = lh * len(lines) + int(vs * 1.1) + rs
+        if block <= H * 0.92:
+            break
+    y = (H - block) / 2
+    for line in lines:
+        _text(ops, y, line, vf, "main", x=col_x)
+        y += lh
+    y += int(vs * 1.1) - lh + vs
+    _text(ops, y, ref.upper(), _font("sans", rs, "SemiBold"), "sub", rs * 0.25, x=col_x)
+    return ops, H, vs
+
+
+def _lay_lettered(dr, text, ref, w, box):
+    """Hand-lettered feel: the key phrase in brush script on a rising slant with a swash,
+    framed by small spaced capitals."""
+    before, phrase, after = _emphasis(text)
+    if not phrase:
+        return _lay_classic(dr, text, ref, w, box)
+    x0, y0, x1, y1 = box
+    H, inner = y1 - y0, w * 0.8
+    for s in range(int(w * 0.04), 14, -1):
+        caps = _font("sans", s, "Medium")
+        tr = s * 0.2
+        top = _wrap_t(dr, before.upper(), caps, inner, tr)
+        bot = _wrap_t(dr, after.upper(), caps, inner, tr)
+        ps = _fit(dr, phrase, "brush", None, inner * 0.9, int(w * 0.2))
+        word = _text_tile(phrase, _font("brush", ps))
+        sw = max(3, ps // 18)
+        tile = Image.new("L", (word.width + ps, word.height + ps // 2), 0)
+        tile.paste(word, (ps // 2, 0))
+        sd = ImageDraw.Draw(tile)
+        base = word.height + ps * 0.12
+        pts = [(ps * 0.1 + t * (word.width + ps * 0.8), base + math.sin(t * math.pi * 1.6 + 0.3) * ps * 0.07)
+               for t in [i / 40 for i in range(41)]]
+        sd.line(pts, fill=255, width=sw, joint="curve")
+        tile = _rotate(tile, 7)
+        lh = int(s * 2.0)
+        gap = int(s * 1.4)
+        rs = max(16, int(s * 0.8))
+        block = lh * (len(top) + len(bot)) + tile.height + 2 * gap + int(s * 2.2) + rs
+        if block <= H:
+            break
+    ops, y = [], 0
+    for line in top:
+        _text(ops, y, line, caps, "main", tr)
+        y += lh
+    y += gap - int(s * 0.6)
+    ops.append({"k": "tile", "img": tile, "x": (w - tile.width) / 2, "y": y, "fill": "accent"})
+    y += tile.height + gap
+    for line in bot:
+        _text(ops, y, line, caps, "main", tr)
+        y += lh
+    y += int(s * 2.2) - lh + s
+    _text(ops, y, ref.upper(), _font("sans", rs, "SemiBold"), "sub", rs * 0.3)
+    return ops, block, s
+
+
+def _lay_orbit(dr, text, ref, w, box):
+    """The key phrase in heavy capitals inside a tilted orbit ring, with sparkles; the full verse
+    small beneath."""
+    _, phrase, _ = _emphasis(text)
+    phrase = (phrase or _keyword(text)).upper().rstrip(".,;:")
+    x0, y0, x1, y1 = box
+    H = y1 - y0
+    for scale in [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]:
+        words = phrase.split()
+        lines = [phrase] if len(words) < 3 else [" ".join(words[:len(words) // 2]), " ".join(words[len(words) // 2:])]
+        ps = int(min(_fit(dr, l, "sans", "Black", w * 0.62, int(w * 0.16)) for l in lines) * scale)
+        pf = _font("sans", ps, "Black")
+        plh = int(ps * 1.05)
+        rx = max(_tw(dr, l, pf) for l in lines) / 2 + ps * 1.1
+        ry = plh * len(lines) / 2 + ps * 0.6
+        ring = Image.new("L", (int(rx * 2) + 20, int(ry * 2) + 20), 0)
+        ImageDraw.Draw(ring).ellipse([10, 10, rx * 2 + 10, ry * 2 + 10], outline=255, width=max(3, w // 350))
+        ring = _rotate(ring, 16)
+        vs = max(16, int(w * 0.038 * scale))
+        vf = _font("verse", vs, "Regular")
+        vlines = _wrap_t(dr, text, vf, w * 0.78)
+        vlh = int(vs * 1.4)
+        rs = max(16, int(vs * 0.6))
+        block = ring.height + int(vs * 1.2) + vlh * len(vlines) + int(vs * 1.4) + rs
+        if block <= H:
+            break
+    ops = []
+    cy = ring.height / 2
+    ops.append({"k": "tile", "img": ring, "x": (w - ring.width) / 2, "y": 0, "fill": "sub"})
+    y = cy - plh * len(lines) / 2
+    for l in lines:
+        _text(ops, y, l, pf, "accent")
+        y += plh
+    # sparkles: a cluster at upper left, one at lower right, two riding the ring
+    sp = ps * 0.32
+    for dx, dy, r in [(-0.95, -0.85, 1.0), (-0.72, -1.05, 0.6), (-0.8, -0.55, 0.45),
+                      (0.9, 0.85, 0.9), (0.7, 1.05, 0.5)]:
+        ops.append({"k": "sparkle", "cx": w / 2 + dx * rx, "cy": cy + dy * ry, "r": sp * r, "fill": "main"})
+    y = ring.height + int(vs * 1.2)
+    for l in vlines:
+        _text(ops, y, l, vf, "main")
+        y += vlh
+    y += int(vs * 1.4) - vlh + vs
+    _text(ops, y, ref.upper(), _font("sans", rs, "SemiBold"), "sub", rs * 0.3)
+    return ops, block, vs
+
+
+def _lay_keyword(dr, text, ref, w, box):
+    """The verse small in italic capitals, then one word set huge underneath."""
+    word = _keyword(text).upper()
+    x0, y0, x1, y1 = box
+    H = y1 - y0
+    for s in range(int(w * 0.036), 12, -1):
+        f = _font("display-italic", s, "Regular")
+        lines = _wrap_t(dr, text.upper(), f, w * 0.8, s * 0.04)
+        lh = int(s * 1.35)
+        rs = max(14, int(s * 0.7))
+        ks = _fit(dr, word, "verse", "Medium", w * 0.7, int(w * 0.24), 0.06)
+        block = lh * len(lines) + int(s * 1.6) + rs + int(ks * 0.7) + int(ks * 1.0)
+        if block <= H:
+            break
+    ops, y = [], 0
+    for l in lines:
+        _text(ops, y, l, f, "main", s * 0.04)
+        y += lh
+    y += int(s * 1.6) - lh + s
+    _text(ops, y, ref.upper(), _font("display-italic", rs, "Regular"), "sub", rs * 0.12)
+    y += rs + int(ks * 0.7)
+    _text(ops, y, word, _font("verse", ks, "Medium"), "main", ks * 0.06)
+    return ops, block, s
+
+
+LAYOUTS = {"classic": _lay_classic, "framed": _lay_framed, "bold": _lay_bold, "elegant": _lay_elegant,
+           "statement": _lay_statement, "sideways": _lay_sideways, "lettered": _lay_lettered,
+           "orbit": _lay_orbit, "keyword": _lay_keyword}
 
 
 def _hgradient(w, h, c1, c2):
@@ -777,34 +954,89 @@ def _hgradient(w, h, c1, c2):
     return strip.resize((w, h), Image.BILINEAR)
 
 
-def _draw_ops(img, ops, oy, colors, solid=None):
-    """Draw layout ops onto img, shifted down by oy. solid: draw everything in one value (mask)."""
-    w, h = img.size
-    d = ImageDraw.Draw(img)
-    accent = None
+# --- drawing helpers that produce grayscale "tiles" (coverage masks) that can be rotated
+
+_probe = ImageDraw.Draw(Image.new("L", (1, 1)))
+
+
+def _text_tile(s, font, tr=0):
+    """Text drawn white-on-black, cropped tight to the ink."""
+    asc, desc = font.getmetrics()
+    pad = int(font.size * 0.4)
+    tile = Image.new("L", (int(_tw(_probe, s, font, tr)) + 2 * pad, asc + desc + 2 * pad), 0)
+    td = ImageDraw.Draw(tile)
+    if tr:
+        x = pad
+        for c in s:
+            td.text((x, pad), c, font=font, fill=255, anchor="la")
+            x += td.textlength(c, font=font) + tr
+    else:
+        td.text((pad, pad), s, font=font, fill=255, anchor="la")
+    return tile.crop(tile.getbbox() or (0, 0, 1, 1))
+
+
+def _rotate(tile, angle):
+    """Rotate counter-clockwise by angle degrees, growing the canvas, cropped tight."""
+    r = tile.rotate(angle, expand=True, resample=Image.BICUBIC)
+    return r.crop(r.getbbox() or (0, 0, 1, 1))
+
+
+def _paste_max(mask, tile, x, y):
+    x, y = int(round(x)), int(round(y))
+    region = mask.crop((x, y, x + tile.width, y + tile.height))
+    mask.paste(ImageChops.lighter(region, tile), (x, y))
+
+
+def _sparkle_pts(cx, cy, r):
+    pts = []
+    for i in range(8):
+        a = math.pi / 4 * i - math.pi / 2
+        rr = r if i % 2 == 0 else r * 0.2
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    return pts
+
+
+def _draw_ops(masks, ops, oy):
+    """Draw layout ops into per-color coverage masks, shifted down by oy."""
+    w, h = masks["main"].size
     for op in ops:
-        fill = solid if solid is not None else colors.get(op["fill"])
-        target, td = img, d
-        if solid is None and op["fill"] == "accent":
-            accent = accent or Image.new("L", (w, h), 0)
-            target, td, fill = accent, ImageDraw.Draw(accent), 255
-        if op["k"] == "text":
-            width = _tw(td, op["s"], op["font"], op["tr"])
+        m = masks[op["fill"]]
+        d = ImageDraw.Draw(m)
+        k = op["k"]
+        if k == "text":
+            width = _tw(d, op["s"], op["font"], op["tr"])
             x = op["x"] if op["x"] is not None else w / 2 - width / 2
             if op["tr"]:
                 for c in op["s"]:
-                    td.text((x, oy + op["y"]), c, font=op["font"], fill=fill, anchor="la")
-                    x += td.textlength(c, font=op["font"]) + op["tr"]
+                    d.text((x, oy + op["y"]), c, font=op["font"], fill=255, anchor="la")
+                    x += d.textlength(c, font=op["font"]) + op["tr"]
             else:
-                td.text((x, oy + op["y"]), op["s"], font=op["font"], fill=fill, anchor="la")
-        elif op["k"] == "line":
+                d.text((x, oy + op["y"]), op["s"], font=op["font"], fill=255, anchor="la")
+        elif k == "tile":  # a pre-rendered (maybe rotated) grayscale image, placed by its top-left
+            _paste_max(m, op["img"], op["x"], oy + op["y"])
+        elif k == "line":
             y = oy + op["y"]
-            td.line([(w / 2 - op["half"], y), (w / 2 + op["half"], y)], fill=fill, width=op["width"])
-        elif op["k"] == "rect":
+            d.line([(w / 2 - op["half"], y), (w / 2 + op["half"], y)], fill=255, width=op["width"])
+        elif k == "poly":
+            d.line([(x, oy + y) for x, y in op["pts"]], fill=255, width=op["width"], joint="curve")
+        elif k == "rect":
             bx0, by0, bx1, by1 = op["box"]
-            td.rectangle([bx0, oy + by0, bx1, oy + by1], outline=fill, width=op["width"])
-    if accent is not None:
-        img.paste(_hgradient(w, h, *colors["accent"]), (0, 0), accent)
+            d.rectangle([bx0, oy + by0, bx1, oy + by1], outline=255, width=op["width"])
+        elif k == "sparkle":
+            d.polygon(_sparkle_pts(op["cx"], oy + op["cy"], op["r"]), fill=255)
+        elif k == "arc":  # text running clockwise around a circle, letters upright to the outside
+            r, font = op["r"], op["font"]
+            total = _tw(d, op["s"], font, op["tr"])
+            theta = math.radians(op["mid"]) - total / r / 2
+            for c in op["s"]:
+                cw = d.textlength(c, font=font)
+                a = theta + (cw / 2) / r
+                if c.strip():
+                    t = _rotate(_text_tile(c, font), -math.degrees(a) - 90)
+                    px = op["cx"] + r * math.cos(a) - t.width / 2
+                    py = oy + op["cy"] + r * math.sin(a) - t.height / 2
+                    _paste_max(m, t, px, py)
+                theta += (cw + op["tr"]) / r
 
 
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
@@ -821,8 +1053,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         img = Image.new("RGB", (w, h), bg_c)
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
-    colors = {"main": fg_c, "sub": muted,
-              "accent": ("#c2185b", "#e8590c") if on_light else ("#ff5fa2", "#ffa34d")}
+    accent = ("#c2185b", "#e8590c") if on_light else ("#ff5fa2", "#ffa34d")
 
     margin = int(w * 0.11)
     box = (margin, int(h * top), w - margin, int(h * 0.86))  # clear of the clock and bottom buttons
@@ -830,12 +1061,16 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     ops, block_h, size = lay(ImageDraw.Draw(img), text, ref, w, box)
     oy = box[1] + max(0, (box[3] - box[1] - block_h) // 2)
 
+    masks = {k: Image.new("L", (w, h), 0) for k in ("main", "sub", "accent")}
+    _draw_ops(masks, ops, oy)
     if shadow:  # soft dark halo so light text stays readable over busy art
-        mask = Image.new("L", (w, h), 0)
-        _draw_ops(mask, ops, oy, colors, solid=255)
-        mask = mask.filter(ImageFilter.GaussianBlur(max(size, 20) * 0.28)).point(lambda v: int(v * 0.42))
-        img.paste(Image.new("RGB", (w, h), "#000000"), (0, 0), mask)
-    _draw_ops(img, ops, oy, colors)
+        union = ImageChops.lighter(ImageChops.lighter(masks["main"], masks["sub"]), masks["accent"])
+        halo = union.filter(ImageFilter.GaussianBlur(max(size, 20) * 0.28)).point(lambda v: int(v * 0.42))
+        img.paste(Image.new("RGB", (w, h), "#000000"), (0, 0), halo)
+    img.paste(Image.new("RGB", (w, h), fg_c), (0, 0), masks["main"])
+    img.paste(Image.new("RGB", (w, h), muted), (0, 0), masks["sub"])
+    if masks["accent"].getbbox():
+        img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
 
     buf = io.BytesIO()
     if theme in ART:  # grainy art compresses badly as PNG (~3 MB); JPEG keeps it ~0.25 MB

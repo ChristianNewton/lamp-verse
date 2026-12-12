@@ -16,7 +16,7 @@
   ],
   "functions": {
     "api/wallpaper.py": {
-      "includeFiles": "fonts/**"
+      "includeFiles": "{fonts,backgrounds}/**"
     }
   }
 }

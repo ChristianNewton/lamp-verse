@@ -35,8 +35,8 @@ stored on disk or in a database. A translation whose lookup fails is retried aft
 ## URL options
 | param | default | notes |
 |---|---|---|
-| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic) |
-| `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`, `haze` |
+| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic), `statement` (huge left-aligned serif, reference curved around it), `sideways` (key phrase running up the left edge), `lettered` (key phrase in slanted brush script with a swash), `orbit` (key phrase inside a tilted ring with sparkles), `keyword` (verse small, one word huge beneath) |
+| `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`, `haze` (uses the photo in `backgrounds/haze.jpg`, a different slice each day) |
 | `widgets` | | `1` if you use Lock Screen widgets: moves the verse below them |
 | `bg`, `fg` | | custom colors, 6-digit hex without `#` |
 | `w`, `h` | `1206`, `2622` | clamped to 600–1600 × 1000–3000 |
