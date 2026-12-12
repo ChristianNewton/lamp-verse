@@ -21,6 +21,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -50,9 +51,14 @@ def _get(path, params=None):
     url = API + path
     if params:
         url += "?" + urllib.parse.urlencode(params, doseq=True)
-    req = urllib.request.Request(url, headers={"X-YVP-App-Key": key, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=8) as r:
-        return json.load(r)
+    req = urllib.request.Request(url, headers={
+        "X-YVP-App-Key": key.strip().strip("\"'").strip(), "Accept": "application/json", "User-Agent": "lamp-verse/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        body = e.read(300).decode("utf-8", "replace")
+        raise RuntimeError(f"HTTP {e.code} from {path}: {body}") from None
 
 
 def _passage(version, passage_id):
@@ -72,6 +78,23 @@ def _passage(version, passage_id):
 
 _bibles = {}  # id -> metadata dict, or None if the key can't use it
 _failed_at = {}  # id -> time of last failed lookup, so a blip is retried after 10 minutes
+_failed_why = {}  # id -> last error, shown by /status.json
+
+
+def status():
+    """Setup check for /status.json. Says what's wrong without revealing the key."""
+    key = os.environ.get("YVP_APP_KEY", "")
+    out = {"key_set": bool(key.strip()), "key_length": len(key.strip()),
+           "key_has_spaces_or_quotes": key != key.strip() or any(c in key for c in "\"' "),
+           "versions": {}}
+    for v in VERSIONS:
+        b = bible(v)
+        out["versions"][v] = f"ok: {b['abbreviation'] or b['title']}" if b else _failed_why.get(v, "unavailable")
+    try:
+        out["verse_of_the_day"] = _get(f"/verse-of-the-days/{datetime.now().timetuple().tm_yday}")
+    except Exception as e:  # noqa: BLE001
+        out["verse_of_the_day"] = str(e)[:300]
+    return out
 
 
 def bible(version):
@@ -91,6 +114,7 @@ def bible(version):
             print(f"lamp: version {version} unavailable:", repr(e))
             _bibles[version] = None
             _failed_at[version] = time.time()
+            _failed_why[version] = str(e)[:300]
     return _bibles[version]
 
 
@@ -227,7 +251,8 @@ def build(qs):
         try:
             text, ref = _verse(day, version)
         except Exception as e:  # noqa: BLE001  e.g. passage missing in that translation
-            fallback = available_versions()[0]["id"]
+            avail = available_versions()
+            fallback = avail[0]["id"] if avail else version
             if fallback == version:
                 raise
             print(f"lamp: {version} failed, falling back to {fallback}:", repr(e))
@@ -249,11 +274,17 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            if "versions" in qs:  # /versions.json -> list for the landing page picker
-                body = json.dumps(available_versions()).encode()
+            if "versions" in qs or "status" in qs:
+                if "status" in qs:  # /status.json -> setup check, never cached
+                    data, cache = status(), "no-store"
+                else:  # /versions.json -> list for the landing page picker
+                    data = available_versions()
+                    # don't let the CDN hold on to an empty list after a setup problem
+                    cache = "public, max-age=3600, s-maxage=86400" if data else "no-store"
+                body = json.dumps(data, indent=1 if "status" in qs else None).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
-                self.send_header("Cache-Control", "public, max-age=3600, s-maxage=86400")
+                self.send_header("Cache-Control", cache)
                 self.end_headers()
                 self.wfile.write(body)
                 return

@@ -1,8 +1,22 @@
 {
   "outputDirectory": "public",
   "rewrites": [
-    { "source": "/verse.png", "destination": "/api/wallpaper" },
-    { "source": "/versions.json", "destination": "/api/wallpaper?versions=1" }
+    {
+      "source": "/verse.png",
+      "destination": "/api/wallpaper"
+    },
+    {
+      "source": "/versions.json",
+      "destination": "/api/wallpaper?versions=1"
+    },
+    {
+      "source": "/status.json",
+      "destination": "/api/wallpaper?status=1"
+    }
   ],
-  "functions": { "api/wallpaper.py": { "includeFiles": "fonts/**" } }
+  "functions": {
+    "api/wallpaper.py": {
+      "includeFiles": "fonts/**"
+    }
+  }
 }

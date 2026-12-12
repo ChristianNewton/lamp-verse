@@ -32,6 +32,7 @@
   .phone { width: 300px; aspect-ratio: 1206 / 2622; border-radius: 44px; padding: 10px; background: #000;
            box-shadow: 0 0 0 2px #2a2a2e, 0 30px 80px rgba(0,0,0,.5); position: relative; }
   .phone img { width: 100%; height: 100%; object-fit: cover; border-radius: 34px; display: block; background: var(--card); }
+  .oops { position: absolute; inset: 40% 12% auto; text-align: center; color: var(--muted); font-size: 14px; }
   .clock { position: absolute; top: 13%; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.92);
            font: 600 64px/1 var(--sans); letter-spacing: -.02em; pointer-events: none; mix-blend-mode: difference; }
   .date { position: absolute; top: 9.5%; left: 0; right: 0; text-align: center; font: 600 15px var(--sans);
@@ -73,7 +74,8 @@
 
   <div class="grid">
     <div class="phone">
-      <img id="preview" alt="Preview of today's wallpaper" src="/verse.png">
+      <img id="preview" alt="" src="/verse.png">
+      <div class="oops" id="oops" hidden>Today's verse couldn't load. Try again in a minute.</div>
       <div class="date" id="date"></div>
       <div class="clock" id="clock">9:41</div>
     </div>
@@ -190,7 +192,8 @@
     const [w, h] = $("model").value.split("x");
     const p = new URLSearchParams({ theme, tz: $("tz").value, w, h });
     if (versions.length > 1) p.set("version", $("version").value);
-    return `${location.origin}/verse.png?${p}`;
+    const origin = location.hostname === "localhost" ? location.origin : `https://${location.host}`;
+    return `${origin}/verse.png?${p}`;
   }
 
   function credit() {
@@ -203,12 +206,15 @@
     document.querySelectorAll(".swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.theme === theme));
     const url = link();
     $("url").value = url;
+    $("oops").hidden = true;
     $("preview").src = url;
     const [w, h] = $("model").value.split("x");
     document.querySelector(".phone").style.aspectRatio = `${w} / ${h}`;
     credit();
   }
 
+  $("preview").onerror = () => { $("oops").hidden = false; };
+  $("preview").onload = () => { $("oops").hidden = true; };
   $("model").onchange = update;
   $("version").onchange = update;
   $("tz").onchange = update;

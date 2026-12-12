@@ -80,6 +80,11 @@ Without them it falls back to Pillow's built-in sans font.
 
 Every push to `main` redeploys.
 
+**Check the setup:** open `/status.json` on your site. It shows whether the key is set (never the key
+itself), what YouVersion says for each translation, and today's verse-of-the-day lookup. An
+`Invalid ApiKey` error means the key is wrong or was pasted with extra characters. After changing an
+environment variable, redeploy so it takes effect.
+
 | env var | required | |
 |---|---|---|
 | `YVP_APP_KEY` | yes | YouVersion app key |
