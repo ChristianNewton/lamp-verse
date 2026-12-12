@@ -10,7 +10,7 @@ Query params (all optional, invalid values fall back to defaults):
 GET /versions.json (-> /api/wallpaper?versions=1) lists the translations offered.
   layout      classic | framed | bold | elegant  (typography; default classic)
   theme       plain: dark | light | sepia | night  (default dark)
-              art:   dawn | alpine | starlight | ocean | aurora | linen | marble  (scene changes daily)
+              art:   dawn | alpine | starlight | ocean | aurora | linen | marble | haze  (scene changes daily)
   bg, fg      override colors, hex without '#', e.g. bg=1b1b1f&fg=f5efe6
   widgets     1 if you use Lock Screen widgets under the clock: moves the verse lower
   top         fraction of the screen to keep clear for the clock (default 0.30, 0.40 with widgets)
@@ -33,7 +33,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 API = "https://api.youversion.com/v1"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -497,6 +497,35 @@ def _art_marble(w, h, rng):
 
 
 ART["marble"] = _art_marble
+
+
+def _art_haze(w, h, rng):
+    """Near-black with a soft, out-of-focus band of blue light, like a defocused night photo."""
+    pal = rng.choice([
+        # base top, base mid, base bottom, main glow, side glow, low glow
+        ("#0b0b13", "#101324", "#07090d", "#2a3c63", "#231c3d", "#0b2b32"),   # midnight blue
+        ("#0b0b13", "#101324", "#07090d", "#2a3c63", "#231c3d", "#0b2b32"),
+        ("#0d0a14", "#161126", "#08070d", "#3a2c63", "#2b1a3d", "#1a1f45"),   # violet
+        ("#090d10", "#0d1a1f", "#06090a", "#1f4c57", "#16304a", "#0e3a33"),   # deep teal
+    ])
+    img = _gradient(w, h, [(0, pal[0]), (0.55, pal[1]), (1, pal[2])])
+    sw, sh = max(32, w // 10), max(64, h // 10)
+    glow = Image.new("RGB", (sw, sh), "#000000")
+    d = ImageDraw.Draw(glow)
+    band = rng.uniform(0.56, 0.66)
+    blobs = [(pal[3], rng.uniform(0.35, 0.65), band, 0.6, 0.11),
+             (pal[3], rng.uniform(0.45, 0.8), band + 0.03, 0.22, 0.06),   # the brighter patch
+             (pal[3], rng.uniform(0.45, 0.8), band + 0.03, 0.14, 0.04),
+             (pal[4], rng.uniform(0.55, 0.85), band - 0.10, 0.5, 0.09),
+             (pal[5], rng.uniform(0.0, 0.25), band + 0.08, 0.4, 0.12)]
+    for color, cx, cy, rx, ry in blobs:
+        d.ellipse([(cx - rx) * sw, (cy - ry) * sh, (cx + rx) * sw, (cy + ry) * sh], fill=color)
+    glow = glow.filter(ImageFilter.GaussianBlur(sw * 0.22)).resize((w, h), Image.BICUBIC)
+    img = ImageChops.add(img, glow)  # light adds onto the dark base
+    return _grain(img, 9), "#eef1fb", "#9aa6c4", True
+
+
+ART["haze"] = _art_haze
 
 
 # ---------------------------------------------------------------- layouts
