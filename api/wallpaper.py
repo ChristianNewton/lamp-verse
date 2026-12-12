@@ -94,6 +94,53 @@ def status():
         out["verse_of_the_day"] = _get(f"/verse-of-the-days/{datetime.now().timetuple().tm_yday}")
     except Exception as e:  # noqa: BLE001
         out["verse_of_the_day"] = str(e)[:300]
+    short = lambda b: f"{b['id']}: {b['abbreviation']} - {b['title']}"  # noqa: E731
+    try:
+        out["licensed_english"] = [short(b) for b in english_bibles()]
+    except Exception as e:  # noqa: BLE001
+        out["licensed_english"] = str(e)[:300]
+    try:  # where NIV / CSB / KJV etc. live in the full catalog, licensed or not
+        want = {"NIV", "NIV2011", "CSB", "HCSB", "KJV", "BSB", "ESV", "NLT", "NKJV", "WEB"}
+        out["catalog_matches"] = [short(b) for b in english_bibles(all_available=True)
+                                  if b["abbreviation"].upper() in want]
+    except Exception as e:  # noqa: BLE001
+        out["catalog_matches"] = str(e)[:300]
+    out["serving"] = [short(b) for b in available_versions()]
+    return out
+
+
+def _meta(b, fallback_id=""):
+    return {
+        "id": str(b.get("id", fallback_id)),
+        "abbreviation": b.get("abbreviation") or b.get("local_abbreviation") or "",
+        "title": b.get("title") or b.get("local_title") or "",
+        "copyright": _plain(b.get("copyright_short") or b.get("copyright") or ""),
+    }
+
+
+_lists = {}  # all_available flag -> (fetched_at, [meta, ...])
+
+
+def english_bibles(all_available=False):
+    """English Bibles this key is licensed for (or the whole catalog), cached for a day."""
+    hit = _lists.get(all_available)
+    if hit and time.time() - hit[0] < 86400:
+        return hit[1]
+    out, token = [], None
+    for _ in range(20):  # pagination guard
+        params = {"language_ranges[]": "en", "page_size": 99}
+        if all_available:
+            params["all_available"] = "true"
+        if token:
+            params["page_token"] = token
+        page = _get("/bibles", params)
+        out += [_meta(b) for b in page.get("data", [])]
+        token = page.get("next_page_token")
+        if not token:
+            break
+    _lists[all_available] = (time.time(), out)
+    for b in out if not all_available else []:
+        _bibles.setdefault(b["id"], b)
     return out
 
 
@@ -103,13 +150,7 @@ def bible(version):
         del _bibles[version]
     if version not in _bibles:
         try:
-            b = _get(f"/bibles/{version}")
-            _bibles[version] = {
-                "id": str(b.get("id", version)),
-                "abbreviation": b.get("abbreviation") or b.get("local_abbreviation") or "",
-                "title": b.get("title") or b.get("local_title") or "",
-                "copyright": _plain(b.get("copyright_short") or b.get("copyright") or ""),
-            }
+            _bibles[version] = _meta(_get(f"/bibles/{version}"), version)
         except Exception as e:  # noqa: BLE001
             print(f"lamp: version {version} unavailable:", repr(e))
             _bibles[version] = None
@@ -125,8 +166,17 @@ def _plain(s):
 
 
 def available_versions():
-    """The configured versions this key can actually use, in configured order."""
-    return [b for b in (bible(v) for v in VERSIONS) if b]
+    """The configured versions this key can actually use, in configured order. If none of them
+    work (e.g. licenses not accepted yet), fall back to the English Bibles the key is licensed for,
+    so the site keeps working."""
+    found = [b for b in (bible(v) for v in VERSIONS) if b]
+    if found:
+        return found
+    try:
+        return english_bibles()[:6]
+    except Exception as e:  # noqa: BLE001
+        print("lamp: couldn't list licensed bibles:", repr(e))
+        return []
 
 
 _votd = {}  # day -> passage id, shared by every translation
@@ -245,9 +295,11 @@ def build(qs):
         text, ref = q["text"][:600], q.get("ref", "")[:60]
     else:
         day = now.timetuple().tm_yday
-        version = q.get("version", VERSIONS[0])
-        if version not in VERSIONS or not bible(version):
-            version = available_versions()[0]["id"] if available_versions() else VERSIONS[0]
+        avail = available_versions()
+        ids = [b["id"] for b in avail]
+        version = q.get("version", ids[0] if ids else VERSIONS[0])
+        if version not in ids:
+            version = ids[0] if ids else VERSIONS[0]
         try:
             text, ref = _verse(day, version)
         except Exception as e:  # noqa: BLE001  e.g. passage missing in that translation

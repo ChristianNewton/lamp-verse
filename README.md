@@ -57,7 +57,10 @@ By default Lamp offers these, in this order (the first is the default), and **hi
 | 1713 | Christian Standard Bible (CSB) |
 | 1 | King James Version (KJV) |
 
-If NIV isn't licensed to your key, the next available translation becomes the default.
+If NIV isn't licensed to your key, the next available translation becomes the default. If none of the
+configured ones work, Lamp falls back to the English Bibles your key *is* licensed for, so the site keeps
+working. `/status.json` lists those (`licensed_english`) and the catalog ids for NIV, CSB, KJV and others
+(`catalog_matches`). The API's ids don't always match bible.com's.
 
 These ids are bible.com's. Confirm them against your key with
 `curl --get -H "X-YVP-App-Key: $YVP_APP_KEY" --data-urlencode 'language_ranges[]=en' https://api.youversion.com/v1/bibles`,
