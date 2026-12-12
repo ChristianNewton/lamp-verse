@@ -1,0 +1,8 @@
+{
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/verse.png", "destination": "/api/wallpaper" },
+    { "source": "/versions.json", "destination": "/api/wallpaper?versions=1" }
+  ],
+  "functions": { "api/wallpaper.py": { "includeFiles": "fonts/**" } }
+}

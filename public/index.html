@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lamp · A verse for your lock screen, every morning</title>
+<meta name="description" content="A free lock screen wallpaper for iPhone that updates every morning with the verse of the day.">
+<meta name="theme-color" content="#141416">
+<style>
+  :root {
+    --bg: #141416; --card: #1c1c1f; --line: #2c2c30;
+    --fg: #f2ede4; --muted: #9a9488; --accent: #e8b65a;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); line-height: 1.55; }
+  main { max-width: 980px; margin: 0 auto; padding: 64px 24px 40px; }
+  header { text-align: center; margin-bottom: 56px; }
+  .flame { width: 28px; height: 28px; margin: 0 auto 18px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+           background: radial-gradient(circle at 50% 70%, #fff3d6, var(--accent) 55%, #b8732a);
+           box-shadow: 0 0 40px 10px rgba(232,182,90,.25); }
+  h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(48px, 9vw, 76px); margin: 0; letter-spacing: .01em; }
+  .tagline { font-family: var(--serif); font-style: italic; font-size: 20px; color: var(--fg); margin: 14px auto 4px; max-width: 560px; }
+  .cite { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .lede { color: var(--muted); max-width: 540px; margin: 28px auto 0; }
+
+  .grid { display: grid; grid-template-columns: 300px 1fr; gap: 48px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .phone { margin: 0 auto; } }
+
+  .phone { width: 300px; aspect-ratio: 1206 / 2622; border-radius: 44px; padding: 10px; background: #000;
+           box-shadow: 0 0 0 2px #2a2a2e, 0 30px 80px rgba(0,0,0,.5); position: relative; }
+  .phone img { width: 100%; height: 100%; object-fit: cover; border-radius: 34px; display: block; background: var(--card); }
+  .clock { position: absolute; top: 13%; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.92);
+           font: 600 64px/1 var(--sans); letter-spacing: -.02em; pointer-events: none; mix-blend-mode: difference; }
+  .date { position: absolute; top: 9.5%; left: 0; right: 0; text-align: center; font: 600 15px var(--sans);
+          color: rgba(255,255,255,.85); mix-blend-mode: difference; pointer-events: none; }
+
+  h2 { font-family: var(--serif); font-weight: 400; font-size: 28px; margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin-bottom: 24px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 480px) { .row { grid-template-columns: 1fr; } }
+  select, input[type=text] { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+           background: var(--bg); color: var(--fg); font: 15px var(--sans); }
+  .themes { display: flex; gap: 10px; flex-wrap: wrap; }
+  .swatch { width: 44px; height: 44px; border-radius: 12px; border: 2px solid transparent; cursor: pointer; position: relative; }
+  .swatch[aria-pressed=true] { border-color: var(--accent); }
+  .swatch span { position: absolute; inset: 0; display: grid; place-items: center; font: 600 15px var(--serif); }
+  .url { display: flex; gap: 8px; margin-top: 8px; }
+  .url input { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  button.copy { padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent); color: #1b1408; font: 600 14px var(--sans); cursor: pointer; white-space: nowrap; }
+  .btn { display: inline-block; padding: 12px 20px; border-radius: 12px; background: var(--accent); color: #1b1408;
+         text-decoration: none; font-weight: 600; margin-bottom: 18px; }
+  ol { padding-left: 20px; margin: 0; }
+  ol li { margin-bottom: 10px; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: var(--bg); padding: 2px 6px; border-radius: 6px; }
+  .note { font-size: 14px; color: var(--muted); }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 48px 24px; border-top: 1px solid var(--line); margin-top: 32px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="flame" aria-hidden="true"></div>
+    <h1>Lamp</h1>
+    <p class="tagline">&ldquo;Your word is a lamp to my feet and a light to my path.&rdquo;</p>
+    <div class="cite">Psalm 119:105</div>
+    <p class="lede">A free lock screen for your iPhone that shows the verse of the day and updates every morning automatically.</p>
+  </header>
+
+  <div class="grid">
+    <div class="phone">
+      <img id="preview" alt="Preview of today's wallpaper" src="/verse.png">
+      <div class="date" id="date"></div>
+      <div class="clock" id="clock">9:41</div>
+    </div>
+
+    <div>
+      <section class="card">
+        <h2>1. Make it yours</h2>
+        <div class="row">
+          <div>
+            <label for="model">iPhone</label>
+            <select id="model">
+              <option value="1206x2622" selected>iPhone 18 Pro</option>
+              <option value="1320x2868">iPhone 18 Pro Max</option>
+              <option value="1206x2622">iPhone 17 / 17 Pro / 16 Pro</option>
+              <option value="1320x2868">iPhone 17 Pro Max / 16 Pro Max</option>
+              <option value="1260x2736">iPhone Air</option>
+              <option value="1290x2796">iPhone 16 Plus / 15 Plus / 15 Pro Max / 14 Pro Max</option>
+              <option value="1179x2556">iPhone 16 / 16e / 15 / 15 Pro / 14 Pro</option>
+              <option value="1170x2532">iPhone 14 / 13 / 13 Pro / 12 / 12 Pro</option>
+              <option value="1284x2778">iPhone 14 Plus / 13 Pro Max / 12 Pro Max</option>
+              <option value="1080x2340">iPhone 13 mini / 12 mini</option>
+              <option value="750x1334">iPhone SE</option>
+            </select>
+          </div>
+          <div>
+            <label for="tz">Time zone (the verse changes at your midnight)</label>
+            <select id="tz"></select>
+          </div>
+        </div>
+        <div class="row">
+          <div id="version-field" hidden>
+            <label for="version">Translation</label>
+            <select id="version"></select>
+          </div>
+          <div>
+            <label>Style</label>
+            <div class="themes" id="themes"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. Copy your link</h2>
+        <div class="url">
+          <input type="text" id="url" readonly aria-label="Your wallpaper link">
+          <button class="copy" id="copy">Copy</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>3. Set up the Shortcut</h2>
+        <a class="btn" id="shortcut" href="#" hidden>Get the Lamp Shortcut</a>
+        <ol>
+          <li>Open the <b>Shortcuts</b> app → <b>Automation</b> → <b>+</b> → <b>Time of Day</b>. Pick a time (like 6:00 AM), <b>Daily</b>, and <b>Run Immediately</b>.</li>
+          <li>Add <b>Get Contents of URL</b> and paste your link.</li>
+          <li>Add <b>Set Wallpaper Photo</b>, choose <b>Lock Screen</b>, then expand it and turn off <b>Show Preview</b> and <b>Crop to Subject</b>.</li>
+          <li>Tap the play button once to run it. iOS will ask for permission the first time.</li>
+        </ol>
+        <p class="note">Tip: choose a Lock Screen with no photo filter, so the colors stay true.</p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer>
+  Verse of the Day from <a href="https://www.youversion.com" rel="noopener">YouVersion</a>.
+  <span id="credit"></span><br>
+  Made by <a href="https://christiannewton.com">Christian Newton</a>. Free, no account needed.
+</footer>
+
+<script>
+  // Paste the iCloud link of your shared Shortcut here to show the "Get the Shortcut" button.
+  const SHORTCUT_URL = "";
+
+  const THEMES = {
+    dark:  ["#141416", "#f2ede4"],
+    light: ["#f7f4ee", "#1f1d1a"],
+    sepia: ["#efe4cf", "#3b2f22"],
+    night: ["#0b1324", "#e6ecf7"],
+  };
+  const $ = (id) => document.getElementById(id);
+  let theme = "dark";
+
+  // themes
+  for (const [name, [bg, fg]] of Object.entries(THEMES)) {
+    const b = document.createElement("button");
+    b.className = "swatch"; b.style.background = bg; b.title = name;
+    b.setAttribute("aria-label", name + " theme");
+    b.innerHTML = `<span style="color:${fg}">Aa</span>`;
+    b.onclick = () => { theme = name; update(); };
+    b.dataset.theme = name;
+    $("themes").appendChild(b);
+  }
+
+  // time zones, defaulting to the visitor's own
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Chicago";
+  const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [here];
+  if (!zones.includes(here)) zones.unshift(here);
+  for (const z of zones) $("tz").add(new Option(z.replaceAll("_", " "), z, false, z === here));
+
+  // translations offered by this server (ones the API key can't use are already filtered out)
+  let versions = [];
+  fetch("/versions.json").then(r => r.ok ? r.json() : []).then(list => {
+    versions = list;
+    for (const v of list) {
+      const name = v.abbreviation && v.title ? `${v.title} (${v.abbreviation})` : (v.title || v.abbreviation || v.id);
+      $("version").add(new Option(name, v.id));
+    }
+    $("version-field").hidden = list.length < 2;
+    update();
+  }).catch(() => {});
+
+  function link() {
+    const [w, h] = $("model").value.split("x");
+    const p = new URLSearchParams({ theme, tz: $("tz").value, w, h });
+    if (versions.length > 1) p.set("version", $("version").value);
+    return `${location.origin}/verse.png?${p}`;
+  }
+
+  function credit() {
+    const v = versions.find(v => v.id === $("version").value) || versions[0];
+    if (!v) return;
+    $("credit").textContent = v.copyright || `Scripture from the ${v.title || v.abbreviation}.`;
+  }
+
+  function update() {
+    document.querySelectorAll(".swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.theme === theme));
+    const url = link();
+    $("url").value = url;
+    $("preview").src = url;
+    const [w, h] = $("model").value.split("x");
+    document.querySelector(".phone").style.aspectRatio = `${w} / ${h}`;
+    credit();
+  }
+
+  $("model").onchange = update;
+  $("version").onchange = update;
+  $("tz").onchange = update;
+  $("copy").onclick = async () => {
+    await navigator.clipboard.writeText($("url").value);
+    $("copy").textContent = "Copied";
+    setTimeout(() => ($("copy").textContent = "Copy"), 1500);
+  };
+
+  if (SHORTCUT_URL) { $("shortcut").href = SHORTCUT_URL; $("shortcut").hidden = false; }
+
+  // fake lock screen clock over the preview
+  const now = new Date();
+  $("clock").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M/i, "");
+  $("date").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+
+  update();
+</script>
+</body>
+</html>
