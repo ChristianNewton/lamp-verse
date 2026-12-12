@@ -35,15 +35,15 @@
     },
     {
       "source": "/w/:id.json",
-      "destination": "/api/wallpaper?w=:id&what=json"
+      "destination": "/api/wallpaper?wid=:id&what=json"
     },
     {
       "source": "/w/:id/home",
-      "destination": "/api/wallpaper?w=:id&what=home"
+      "destination": "/api/wallpaper?wid=:id&what=home"
     },
     {
       "source": "/w/:id",
-      "destination": "/api/wallpaper?w=:id"
+      "destination": "/api/wallpaper?wid=:id"
     },
     {
       "source": "/save",

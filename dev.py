@@ -67,7 +67,7 @@ class Dev(SimpleHTTPRequestHandler):
             wid, what = parts[2], (parts[3] if len(parts) > 3 else "")
             if wid.endswith(".json"):
                 wid, what = wid[:-5], "json"
-            self.path = "/api/wallpaper?" + urllib.parse.urlencode({"w": wid, "what": what})
+            self.path = "/api/wallpaper?" + urllib.parse.urlencode({"wid": wid, "what": what})
             return wallpaper.handler.do_GET(self)
         if u.path == "/qr.png":
             self.path = "/api/wallpaper?qr=1&" + u.query

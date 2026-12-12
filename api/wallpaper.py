@@ -2455,11 +2455,11 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            if "w" in qs:  # /w/<id>, /w/<id>/home, /w/<id>.json -> a saved wallpaper
+            if "wid" in qs:  # /w/<id>, /w/<id>/home, /w/<id>.json -> a saved wallpaper ("w" is the width)
                 base = _base(self.headers)
                 what = qs.get("what", [""])[0]
                 try:
-                    out = personal(qs["w"][0], what, base)
+                    out = personal(qs["wid"][0], what, base)
                 except KeyError:
                     return self._send(404, b"This Lamp link wasn't found. Make a new one at the website.",
                                       "text/plain")
