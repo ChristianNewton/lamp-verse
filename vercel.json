@@ -32,6 +32,26 @@
     {
       "source": "/verse.json",
       "destination": "/api/wallpaper?verse=1"
+    },
+    {
+      "source": "/w/:id.json",
+      "destination": "/api/wallpaper?w=:id&what=json"
+    },
+    {
+      "source": "/w/:id/home",
+      "destination": "/api/wallpaper?w=:id&what=home"
+    },
+    {
+      "source": "/w/:id",
+      "destination": "/api/wallpaper?w=:id"
+    },
+    {
+      "source": "/save",
+      "destination": "/api/wallpaper?save=1"
+    },
+    {
+      "source": "/qr.png",
+      "destination": "/api/wallpaper?qr=1"
     }
   ],
   "functions": {

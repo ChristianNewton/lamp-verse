@@ -14,6 +14,10 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "api"))
 import wallpaper  # noqa: E402
 
+# Personal links (/w/<id>) save to a local JSON file here instead of Redis.
+if not wallpaper._redis_conf():
+    os.environ.setdefault("LAMP_STORE_FILE", os.path.join(ROOT, ".lamp-store.json"))
+
 if not os.environ.get("YVP_APP_KEY"):
     print("YVP_APP_KEY not set: using a fake API with sample data (set LAMP_FAKE_UNLICENSED=111 to simulate an unlicensed NIV)")
     SAMPLE = {
@@ -46,11 +50,28 @@ if not os.environ.get("YVP_APP_KEY"):
 
 
 class Dev(SimpleHTTPRequestHandler):
+    _send = wallpaper.handler._send
+
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=os.path.join(ROOT, "public"), **kw)
 
+    def do_POST(self):
+        if urllib.parse.urlparse(self.path).path == "/save":
+            return wallpaper.handler.do_POST(self)
+        self.send_error(404)
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
+        parts = u.path.split("/")
+        if len(parts) >= 3 and parts[1] == "w":  # same rewrites as vercel.json
+            wid, what = parts[2], (parts[3] if len(parts) > 3 else "")
+            if wid.endswith(".json"):
+                wid, what = wid[:-5], "json"
+            self.path = "/api/wallpaper?" + urllib.parse.urlencode({"w": wid, "what": what})
+            return wallpaper.handler.do_GET(self)
+        if u.path == "/qr.png":
+            self.path = "/api/wallpaper?qr=1&" + u.query
+            return wallpaper.handler.do_GET(self)
         if u.path == "/verse.json":
             try:
                 body = json.dumps(wallpaper.verse_json(urllib.parse.parse_qs(u.query))).encode()
@@ -64,7 +85,7 @@ class Dev(SimpleHTTPRequestHandler):
         elif u.path in ("/versions.json", "/themes.json", "/history.json"):
             data = (wallpaper.available_versions() if u.path == "/versions.json" else
                     wallpaper.history((wallpaper.available_versions() or [{"id": "111"}])[0]["id"]) if u.path == "/history.json" else
-                    {"photos": list(wallpaper.PHOTOS)})
+                    {"photos": list(wallpaper.PHOTOS), "personal": wallpaper.storage_enabled()})
             body = json.dumps(data).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

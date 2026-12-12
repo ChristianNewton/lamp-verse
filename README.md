@@ -103,10 +103,54 @@ environment variable, redeploy so it takes effect.
 | `LAMP_VERSIONS` | no | comma-separated abbreviations or Bible ids; default `NIV,CSB,KJV` |
 | `CRON_SECRET` | no | if set, `/warm` only runs for Vercel's cron |
 | `LAMP_ALLOW_TEXT` | no | `1` enables `?text=&ref=` for testing. Leave it off in production |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | no | set by Upstash for Redis; turns on personal links (see 4) |
 
-### 4. Shareable Shortcut (optional)
-Build the automation once on your iPhone, share it with **Copy iCloud Link**, and paste the link into
-`SHORTCUT_URL` at the bottom of `public/index.html` to show a "Get the Lamp Shortcut" button.
+### 4. Personal links (recommended)
+
+With storage connected, each visitor gets a short link that never changes, like `/w/k7Qm2xPa9TbE`. Their
+choices are saved on the server, so changing the style on the website changes what that link serves, and
+the phone never needs touching again.
+
+**Turn it on:** in Vercel, open the project → **Storage** → **Create** → **Upstash for Redis** (free
+tier) → connect it to this project, then redeploy. It adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`
+(or the `UPSTASH_REDIS_REST_*` pair), which is all Lamp needs. Without them the page uses plain links,
+as before.
+
+| path | |
+|---|---|
+| `POST /save` | `{"id": optional, "settings": {...}}` → `{"id", "link", "edit"}`. Only known options with valid values are kept; 40 saves a minute per IP |
+| `/w/<id>` | the Lock Screen image (a redirect to the shared, CDN-cached `/verse.png` for those settings). With night on, the dimmed version after 4 pm |
+| `/w/<id>/home` | the Home Screen image, or an empty `204` when that's off |
+| `/w/<id>.json` | the saved settings and links (the page uses this to edit) |
+| `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
+| `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
+
+Saved wallpapers expire after 13 months without being used. The id is the only key, like an unlisted
+link. The page remembers the id on that device, so returning visitors land in edit mode with autosave. It
+also picks the phone model from the screen size, and on a computer offers a QR code that opens the page
+on the phone with the same wallpaper.
+
+### 5. The one-tap Shortcut
+
+Build this once on your iPhone, name it **Lamp**, then ⋯ → **Share** → **Copy iCloud Link** and paste the
+link into `SHORTCUT_URL` near the bottom of `public/index.html`. The page then shows **Add Lamp to my
+iPhone**, which saves the visitor's wallpaper, copies their `/w/<id>` link, and opens your Shortcut. On
+its first run the Shortcut picks the link up from the clipboard and keeps it.
+
+1. **Get File** `Shortcuts/lamp-link.txt` from iCloud Drive, with **Error If Not Found** off.
+2. **Get Clipboard**. **If** Clipboard **contains** `lamp.christiannewton.com/w/`:
+   **Save File** (Clipboard) to `Shortcuts/lamp-link.txt` with **Overwrite If File Exists** on, then
+   **Set Variable** `Link` to Clipboard.
+   **Otherwise:** **If** File **has any value**, **Set Variable** `Link` to File. **Otherwise**,
+   **Show Alert** "Open lamp.christiannewton.com and tap Add Lamp to my iPhone" and **Stop This Shortcut**.
+3. **Get Contents of URL** `Link` → **Set Wallpaper Photo**: Lock Screen, with **Show Preview** and
+   **Crop to Subject** off.
+4. **Text** `Link/home` → **Get Contents of URL** → **If** Contents of URL **has any value** →
+   **Set Wallpaper Photo**: Home Screen (same switches off).
+
+Visitors then add one **Time of Day** automation (Daily, Run Immediately, run Lamp), plus a **Sunset**
+one if they want the night version. iOS doesn't let a Shortcut create automations itself, so the page
+walks them through it. Changing the style later is done on the website; nothing changes on the phone.
 
 ### Past verses
 
@@ -128,7 +172,7 @@ landing page's default link for the five US zones, so the CDN has them ready bef
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python dev.py          # http://localhost:8000
 ```
-With no `YVP_APP_KEY` set it uses a fake API with sample data (NIV, CSB and KJV; set `LAMP_FAKE_UNLICENSED=111` to see the fallback) and prints each call it would make. `export YVP_APP_KEY=...` to use the live API.
+With no `YVP_APP_KEY` set it uses a fake API with sample data (NIV, CSB and KJV; set `LAMP_FAKE_UNLICENSED=111` to see the fallback) and prints each call it would make. `export YVP_APP_KEY=...` to use the live API. Personal links save to `.lamp-store.json` (git-ignored) instead of Redis.
 
 ## Credits
 Verse of the Day from YouVersion. Scripture text from the translation each visitor selects.

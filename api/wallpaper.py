@@ -2005,10 +2005,475 @@ def warm():
     return {"warmed": sum(1 for v in results.values() if v == 200), "results": results}
 
 
+# ---------------------------------------------------------------- personal links (saved settings)
+#
+# A visitor's choices are saved under a random id, and their Shortcut only ever knows
+# https://<site>/w/<id>. Changing the style on the website updates what that link serves, so the
+# Shortcut never has to change. The id is the only credential (like an unlisted link): anyone with it
+# can view or edit that wallpaper's settings, which hold nothing personal beyond an optional note.
+#
+# Storage: Upstash Redis over its REST API (Vercel Marketplace sets KV_REST_API_URL/KV_REST_API_TOKEN
+# or UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN), or a JSON file for local testing
+# (LAMP_STORE_FILE). Without either, personal links are off and the page uses plain links.
+
+import secrets
+import threading
+
+ID_RE = re.compile(r"^[A-Za-z0-9]{12}$")
+KEEP = 400 * 86400  # a saved wallpaper is forgotten after ~13 months without use
+_store_lock = threading.Lock()
+
+
+def _redis_conf():
+    url = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
+    token = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
+    return (url.rstrip("/"), token) if url and token else None
+
+
+def storage_enabled():
+    return bool(_redis_conf() or os.environ.get("LAMP_STORE_FILE"))
+
+
+def _redis(*cmd):
+    """One Redis command, e.g. _redis('SET', 'k', 'v'). Upstash REST takes the command as a JSON array."""
+    conf = _redis_conf()
+    if conf:
+        req = urllib.request.Request(conf[0], data=json.dumps([str(c) for c in cmd]).encode(), method="POST",
+                                     headers={"Authorization": f"Bearer {conf[1]}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.load(r).get("result")
+    path = os.environ.get("LAMP_STORE_FILE")
+    if not path:
+        raise RuntimeError("personal links aren't set up (no Redis)")
+    with _store_lock:  # local testing: a JSON file stands in for Redis (expiry ignored)
+        try:
+            with open(path) as f:
+                db = json.load(f)
+        except (OSError, ValueError):
+            db = {}
+        op, key = cmd[0].upper(), str(cmd[1])
+        if op == "GET":
+            return db.get(key)
+        if op == "SET":
+            if "NX" in cmd and key in db:
+                return None
+            db[key] = str(cmd[2])
+        elif op == "INCR":
+            db[key] = str(int(db.get(key, "0")) + 1)
+        elif op == "EXPIRE":
+            return 1
+        with open(path, "w") as f:
+            json.dump(db, f)
+        return db.get(key) if op == "INCR" else "OK"
+
+
+# What a saved wallpaper may contain, and how each value is checked. Anything else is dropped.
+def _ok_theme(v):
+    return v in ART or v in THEMES or v == "random"
+
+
+SETTINGS = {
+    "theme": _ok_theme,
+    "layout": lambda v: v in LAYOUTS or v == "random",
+    "w": lambda v: v.isdigit() and 600 <= int(v) <= 1600,
+    "h": lambda v: v.isdigit() and 1000 <= int(v) <= 3200,
+    "tz": lambda v: len(v) < 64 and _valid_tz(v),
+    "version": lambda v: len(v) <= 12 and v.isalnum(),
+    "widgets": lambda v: v == "1",
+    "top": lambda v: re.match(r"^0?\.\d{1,3}$", v) is not None,
+    "period": lambda v: v == "week",
+    "season": lambda v: v == "1",
+    "plan": lambda v: v in PLANS or v == "awakeaz",
+    "verses": lambda v: len(v) <= 400,
+    "cal": lambda v: all(x in ("month", "dots", "season", "countdown", "reading", "week") for x in v.split(",")),
+    "note": lambda v: len(v) <= 60,
+    "fg": lambda v: bool(HEX.match(v)),
+    "accent": lambda v: bool(HEX.match(v)),
+    "bg": lambda v: bool(HEX.match(v)),
+    "home": lambda v: v == "1",  # also set the Home Screen
+    "night": lambda v: v == "1",  # switch to the night version in the evening
+}
+# Link parameter order, matching the landing page, so identical choices share one cached image.
+LINK_ORDER = ["theme", "tz", "w", "h", "version", "layout", "widgets", "top", "period", "season",
+              "verses", "plan", "cal", "note", "fg", "accent", "bg"]
+
+
+def _valid_tz(v):
+    try:
+        ZoneInfo(v)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def clean_settings(raw):
+    out = {}
+    for k, check in SETTINGS.items():
+        v = raw.get(k)
+        if v is None or v == "" or v is False:
+            continue
+        v = str(v).strip()
+        if k == "note":
+            v = clean_note(v)
+        try:
+            if v and check(v):
+                out[k] = v
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def new_id():
+    return "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789") for _ in range(12))
+
+
+def save_settings(raw, wid=None, ip=""):
+    """Create (no id) or update a saved wallpaper. Returns its id."""
+    minute = int(time.time() // 60)
+    hits = _redis("INCR", f"rl:{ip}:{minute}")
+    _redis("EXPIRE", f"rl:{ip}:{minute}", 120)
+    if int(hits or 0) > 40:  # plenty for someone clicking around; stops scripts filling the store
+        raise PermissionError("too many saves, try again in a minute")
+    settings = clean_settings(raw)
+    if wid:
+        if not ID_RE.match(wid) or _redis("GET", f"w:{wid}") is None:
+            raise KeyError("no such wallpaper")
+    else:
+        for _ in range(5):
+            wid = new_id()
+            if _redis("SET", f"w:{wid}", "{}", "NX", "EX", KEEP):
+                break
+        else:
+            raise RuntimeError("couldn't create an id")
+    _redis("SET", f"w:{wid}", json.dumps(settings), "EX", KEEP)
+    return wid
+
+
+_loaded = {}  # id -> (time, settings): a warm instance doesn't re-read within a minute
+
+
+def load_settings(wid):
+    if not ID_RE.match(wid or ""):
+        raise KeyError("no such wallpaper")
+    hit = _loaded.get(wid)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    raw = _redis("GET", f"w:{wid}")
+    if raw is None:
+        raise KeyError("no such wallpaper")
+    _redis("EXPIRE", f"w:{wid}", KEEP)  # in use: keep it another 13 months
+    settings = json.loads(raw)
+    _loaded[wid] = (time.time(), settings)
+    if len(_loaded) > 500:
+        _loaded.clear()
+    return settings
+
+
+def links_for(settings, base, date_param=""):
+    """The plain /verse.png links a saved wallpaper stands for (shared, CDN-cached images)."""
+    p = [(k, settings[k]) for k in LINK_ORDER if k in settings]
+    if date_param:
+        p.append(("date", date_param))
+    lock = f"{base}/verse.png?" + urllib.parse.urlencode(p)
+    out = {"lock": lock, "home": "", "night": ""}
+    if settings.get("home") == "1":
+        out["home"] = lock + "&screen=home"
+    if settings.get("night") == "1":
+        out["night"] = lock + "&mode=night"
+    return out
+
+
+def _is_evening(settings):
+    """After 4 pm or before 4 am in the visitor's time zone: time for the night version, if they want it.
+    Early enough that a Sunset automation gets it even in December."""
+    try:
+        hour = datetime.now(ZoneInfo(settings.get("tz", DEFAULT_TZ))).hour
+    except Exception:  # noqa: BLE001
+        hour = 12
+    return hour >= 16 or hour < 4
+
+
+def personal(wid, what, base):
+    """What /w/<id> serves. what = "" (Lock Screen image), "home" (Home Screen image) or "json"."""
+    settings = load_settings(wid)
+    links = links_for(settings, base)
+    if what == "json":
+        lock = links["night"] if links["night"] and _is_evening(settings) else links["lock"]
+        return {"id": wid, "settings": settings, "lock": lock, "home": links["home"],
+                "night": links["night"], "link": f"{base}/w/{wid}", "edit": f"{base}/?edit={wid}"}
+    if what == "home":
+        return links["home"]  # "" when the Home Screen is off
+    return links["night"] if links["night"] and _is_evening(settings) else links["lock"]
+
+
+def _base(headers):
+    host = headers.get("X-Forwarded-Host") or headers.get("Host") or "localhost"
+    proto = headers.get("X-Forwarded-Proto") or ("http" if host.startswith(("localhost", "127.")) else "https")
+    return f"{proto}://{host}"
+
+
+# ---------------------------------------------------------------- QR code (for desktop visitors)
+# A small QR encoder (byte mode, error correction M, versions 1-14), after Project Nayuki's reference
+# implementation, so the page needs no third-party code.
+
+_QR_M = {1: (10, [(1, 16)]), 2: (16, [(1, 28)]), 3: (26, [(1, 44)]), 4: (18, [(2, 32)]), 5: (24, [(2, 43)]),
+         6: (16, [(4, 27)]), 7: (18, [(4, 31)]), 8: (22, [(2, 38), (2, 39)]), 9: (22, [(3, 36), (2, 37)]),
+         10: (26, [(4, 43), (1, 44)]), 11: (30, [(1, 50), (4, 51)]), 12: (22, [(6, 36), (2, 37)]),
+         13: (22, [(8, 37), (1, 38)]), 14: (24, [(4, 40), (5, 41)])}
+_QR_ALIGN = {1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34], 7: [6, 22, 38],
+             8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50], 11: [6, 30, 54], 12: [6, 32, 58],
+             13: [6, 34, 62], 14: [6, 26, 46, 66]}
+
+
+def _gf_mul(x, y):
+    z = 0
+    for i in reversed(range(8)):
+        z = (z << 1) ^ ((z >> 7) * 0x11D)
+        z ^= ((y >> i) & 1) * x
+    return z
+
+
+def _rs_ecc(data, degree):
+    div = [0] * (degree - 1) + [1]
+    root = 1
+    for _ in range(degree):
+        for j in range(degree):
+            div[j] = _gf_mul(div[j], root)
+            if j + 1 < degree:
+                div[j] ^= div[j + 1]
+        root = _gf_mul(root, 0x02)
+    res = [0] * degree
+    for b in data:
+        factor = b ^ res.pop(0)
+        res.append(0)
+        for i, coef in enumerate(div):
+            res[i] ^= _gf_mul(coef, factor)
+    return res
+
+
+def qr_matrix(text):
+    data = text.encode("utf-8")
+    for ver in range(1, 15):
+        ecc_len, groups = _QR_M[ver]
+        cap = sum(n * k for n, k in groups)
+        cc = 8 if ver < 10 else 16  # bits for the length
+        if 4 + cc + 8 * len(data) <= cap * 8:
+            break
+    else:
+        raise ValueError("too long for a QR code here")
+    bits = [0, 1, 0, 0] + [(len(data) >> i) & 1 for i in reversed(range(cc))]
+    for b in data:
+        bits += [(b >> i) & 1 for i in reversed(range(8))]
+    bits += [0] * min(4, cap * 8 - len(bits))
+    bits += [0] * (-len(bits) % 8)
+    words = [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8)]
+    pad = 0xEC
+    while len(words) < cap:
+        words.append(pad)
+        pad ^= 0xEC ^ 0x11
+    blocks, pos = [], 0
+    for n, k in groups:
+        for _ in range(n):
+            blocks.append(words[pos:pos + k])
+            pos += k
+    eccs = [_rs_ecc(b, ecc_len) for b in blocks]
+    final = []
+    for i in range(max(len(b) for b in blocks)):
+        final += [b[i] for b in blocks if i < len(b)]
+    for i in range(ecc_len):
+        final += [e[i] for e in eccs]
+
+    size = ver * 4 + 17
+    m = [[False] * size for _ in range(size)]
+    fn = [[False] * size for _ in range(size)]
+
+    def setf(x, y, dark):
+        m[y][x] = dark
+        fn[y][x] = True
+
+    for i in range(size):  # timing
+        setf(6, i, i % 2 == 0)
+        setf(i, 6, i % 2 == 0)
+    for cx, cy in ((3, 3), (size - 4, 3), (3, size - 4)):  # finders and separators
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                x, y = cx + dx, cy + dy
+                if 0 <= x < size and 0 <= y < size:
+                    dist = max(abs(dx), abs(dy))
+                    setf(x, y, dist not in (2, 4))
+    al = _QR_ALIGN[ver]
+    for i, ax in enumerate(al):
+        for j, ay in enumerate(al):
+            if (i == 0 and j == 0) or (i == 0 and j == len(al) - 1) or (i == len(al) - 1 and j == 0):
+                continue
+            for dy in range(-2, 3):
+                for dx in range(-2, 3):
+                    setf(ax + dx, ay + dy, max(abs(dx), abs(dy)) != 1)
+
+    def format_bits(mask):
+        b = (0 << 3) | mask  # error correction M = 0b00
+        rem = b
+        for _ in range(10):
+            rem = (rem << 1) ^ ((rem >> 9) * 0x537)
+        return ((b << 10) | rem) ^ 0x5412
+
+    def draw_format(mask):
+        f = format_bits(mask)
+        bit = lambda i: (f >> i) & 1 == 1  # noqa: E731
+        for i in range(6):
+            setf(8, i, bit(i))
+        setf(8, 7, bit(6))
+        setf(8, 8, bit(7))
+        setf(7, 8, bit(8))
+        for i in range(9, 15):
+            setf(14 - i, 8, bit(i))
+        for i in range(8):
+            setf(size - 1 - i, 8, bit(i))
+        for i in range(8, 15):
+            setf(8, size - 15 + i, bit(i))
+        setf(8, size - 8, True)
+
+    draw_format(0)  # reserve the format areas
+    if ver >= 7:
+        rem = ver
+        for _ in range(12):
+            rem = (rem << 1) ^ ((rem >> 11) * 0x1F25)
+        vb = (ver << 12) | rem
+        for i in range(18):
+            dark = (vb >> i) & 1 == 1
+            a, b = size - 11 + i % 3, i // 3
+            setf(a, b, dark)
+            setf(b, a, dark)
+
+    i, total = 0, len(final) * 8
+    right = size - 1
+    while right >= 1:
+        if right == 6:
+            right = 5
+        for vert in range(size):
+            for j in range(2):
+                x = right - j
+                upward = ((right + 1) & 2) == 0
+                y = size - 1 - vert if upward else vert
+                if not fn[y][x] and i < total:
+                    m[y][x] = (final[i >> 3] >> (7 - (i & 7))) & 1 == 1
+                    i += 1
+        right -= 2
+
+    masks = [lambda x, y: (x + y) % 2 == 0, lambda x, y: y % 2 == 0, lambda x, y: x % 3 == 0,
+             lambda x, y: (x + y) % 3 == 0, lambda x, y: (x // 3 + y // 2) % 2 == 0,
+             lambda x, y: x * y % 2 + x * y % 3 == 0, lambda x, y: (x * y % 2 + x * y % 3) % 2 == 0,
+             lambda x, y: ((x + y) % 2 + x * y % 3) % 2 == 0]
+
+    def apply(k):
+        for y in range(size):
+            for x in range(size):
+                if not fn[y][x] and masks[k](x, y):
+                    m[y][x] = not m[y][x]
+
+    def penalty():
+        p = 0
+        for line in m + [list(c) for c in zip(*m)]:  # long runs of one color
+            run, prev = 0, None
+            for v in line:
+                run = run + 1 if v == prev else 1
+                prev = v
+                if run == 5:
+                    p += 3
+                elif run > 5:
+                    p += 1
+        for y in range(size - 1):  # 2x2 blocks
+            for x in range(size - 1):
+                if m[y][x] == m[y][x + 1] == m[y + 1][x] == m[y + 1][x + 1]:
+                    p += 3
+        dark = sum(map(sum, m))
+        p += abs(dark * 20 - size * size * 10) // (size * size) * 10  # balance
+        return p
+
+    best = None
+    for k in range(8):
+        apply(k)
+        draw_format(k)
+        sc = penalty()
+        if best is None or sc < best[0]:
+            best = (sc, k)
+        apply(k)  # undo (masks are their own inverse)
+    apply(best[1])
+    draw_format(best[1])
+    return m
+
+
+def qr_png(text, scale=10, border=4):
+    mat = qr_matrix(text)
+    n = len(mat) + 2 * border
+    img = Image.new("L", (n, n), 255)
+    for y, row in enumerate(mat):
+        for x, dark in enumerate(row):
+            if dark:
+                img.putpixel((x + border, y + border), 0)
+    img = img.resize((n * scale, n * scale), Image.NEAREST)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+
 class handler(BaseHTTPRequestHandler):
+    def _send(self, code, body=b"", ctype="application/json", cache="no-store", extra=()):
+        self.send_response(code)
+        if body or code != 302:
+            self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", cache)
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        """POST /save {"id": optional, "settings": {...}} -> {"id", "link", "edit"}"""
+        try:
+            if not storage_enabled():
+                return self._send(503, b'{"error": "personal links are not set up"}')
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 4000:
+                return self._send(413, b'{"error": "too big"}')
+            body = json.loads(self.rfile.read(n) or b"{}")
+            ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+            wid = save_settings(body.get("settings") or {}, body.get("id") or None, ip)
+            _loaded.pop(wid, None)
+            base = _base(self.headers)
+            out = {"id": wid, "link": f"{base}/w/{wid}", "edit": f"{base}/?edit={wid}"}
+            self._send(200, json.dumps(out).encode())
+        except KeyError:
+            self._send(404, b'{"error": "not found"}')
+        except PermissionError:
+            self._send(429, b'{"error": "slow down"}')
+        except Exception as e:  # noqa: BLE001
+            print("lamp save error:", repr(e))
+            self._send(502, b'{"error": "could not save"}')
+
     def do_GET(self):
         try:
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            if "w" in qs:  # /w/<id>, /w/<id>/home, /w/<id>.json -> a saved wallpaper
+                base = _base(self.headers)
+                what = qs.get("what", [""])[0]
+                try:
+                    out = personal(qs["w"][0], what, base)
+                except KeyError:
+                    return self._send(404, b"This Lamp link wasn't found. Make a new one at the website.",
+                                      "text/plain")
+                if what == "json":
+                    return self._send(200, json.dumps(out).encode(), cache="public, max-age=0, s-maxage=30")
+                if not out:  # Home Screen is off: nothing, so the Shortcut skips that step
+                    return self._send(204, cache="public, max-age=0, s-maxage=30")
+                # send the phone on to the shared, CDN-cached image for these settings
+                return self._send(302, extra=[("Location", out)], cache="public, max-age=0, s-maxage=30")
+            if "qr" in qs:  # /qr.png?u=<a link on this site> -> a QR code, for desktop visitors
+                u, base = qs.get("u", [""])[0], _base(self.headers)
+                if not u.startswith(base + "/") or len(u) > 360:
+                    return self._send(400, b"only links to this site", "text/plain")
+                return self._send(200, qr_png(u), "image/png", "public, max-age=86400, s-maxage=31536000")
             if "warm" in qs:  # /warm, from the Vercel cron (sends CRON_SECRET when one is set)
                 secret = os.environ.get("CRON_SECRET")
                 if secret and self.headers.get("Authorization") != f"Bearer {secret}":
@@ -2028,7 +2493,7 @@ class handler(BaseHTTPRequestHandler):
                     data = history(v if v in ids else (ids[0] if ids else VERSIONS[0]))
                     cache = "public, max-age=600, s-maxage=21600" if data else "no-store"
                 elif "themes" in qs:  # /themes.json -> photo styles, for the landing page swatches
-                    data, cache = {"photos": list(PHOTOS)}, "public, max-age=3600, s-maxage=3600"
+                    data, cache = {"photos": list(PHOTOS), "personal": storage_enabled()}, "public, max-age=3600, s-maxage=3600"
                 elif "status" in qs:  # /status.json -> setup check, never cached
                     data, cache = status(full="full" in qs), "no-store"
                 else:  # /versions.json -> list for the landing page picker

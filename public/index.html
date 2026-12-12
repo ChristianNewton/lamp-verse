@@ -123,7 +123,7 @@
       <section class="card">
         <h2>1. Make it yours</h2>
         <label for="model">Phone</label>
-        <select id="model" style="margin-bottom:20px">
+        <select id="model">
           <optgroup label="iPhone">
             <option value="1206x2622" selected>iPhone 18 Pro</option>
             <option value="1320x2868">iPhone 18 Pro Max</option>
@@ -146,6 +146,7 @@
             <option value="1080x2400" data-os="android">Other Android</option>
           </optgroup>
         </select>
+        <p class="note" id="model-hint" style="margin:6px 0 20px">&nbsp;</p>
 
         <label>Style</label>
         <div class="themes" id="themes"></div>
@@ -214,8 +215,30 @@
         </details>
       </section>
 
-      <section class="card">
-        <h2>2. Copy your link</h2>
+      <section class="card" id="saved" hidden>
+        <h2>2. Save your wallpaper</h2>
+        <div id="save-new">
+          <p class="note" style="margin-top:0">You get a short link that never changes. Come back here any time to
+            change the style, and your phone picks it up the next morning, with nothing to redo.</p>
+          <button class="btn" id="save-btn">Save my wallpaper</button>
+        </div>
+        <div id="save-have" hidden>
+          <p class="note" style="margin-top:0"><b id="save-state">Saved</b>. Changes you make on this page update
+            your wallpaper automatically.</p>
+          <label>Your link</label>
+          <div class="url">
+            <input type="text" id="my-link" readonly aria-label="Your personal wallpaper link">
+            <button class="copy" data-copy="my-link">Copy</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="home-on">
+            <span>Set my Home Screen too <small>(the same background, softened, no text)</small></span></label>
+          <p class="note">On another device? Open <a id="edit-link" href="#" style="color:var(--fg)">your edit link</a> there.
+            <button class="more-btn" id="forget" style="padding:0;margin-left:6px">Start a new wallpaper</button></p>
+        </div>
+      </section>
+
+      <section class="card" id="plain-card">
+        <h2 id="plain-title">2. Copy your link</h2>
         <label>Lock Screen</label>
         <div class="url">
           <input type="text" id="url" readonly aria-label="Your Lock Screen wallpaper link">
@@ -243,6 +266,15 @@
         <a class="ghost" id="history-link" href="/history.html">Past verses</a>
       </div>
 
+      <section class="card" id="qr-card" hidden>
+        <h2>On a computer?</h2>
+        <p class="note" style="margin-top:0">Scan this with your iPhone's camera to finish there, with your choices
+          already filled in.</p>
+        <button class="btn" id="qr-btn">Show a QR code</button>
+        <img id="qr" alt="QR code that opens this page on your phone" width="220" height="220" hidden
+             style="display:block;margin-top:14px;border-radius:12px;background:#fff;image-rendering:pixelated">
+      </section>
+
       <section class="card" id="setup-ios">
         <h2>3. Set up the Shortcut</h2>
         <div id="one-tap" hidden>
@@ -253,8 +285,11 @@
               Allow it to paste and to set wallpaper when asked.</li>
             <li>Make it daily: <b>Automation</b> → <b>+</b> → <b>Time of Day</b> (like 6:00 AM), <b>Daily</b>,
               <b>Run Immediately</b>, then choose the <b>Lamp</b> shortcut.</li>
+            <li class="night-one" hidden>For the night version, add one more: <b>Sunset</b>, <b>Run Immediately</b>, <b>Lamp</b>.</li>
           </ol>
-          <p class="note">Changed your style later? Tap the button again (no need to re-add the Shortcut), then tap <b>Lamp</b> once in the Shortcuts app.</p>
+          <p class="note" id="relink-note">Changed your style later? Tap the button again (no need to re-add the Shortcut), then tap <b>Lamp</b> once in the Shortcuts app.</p>
+          <p class="note" id="saved-note" hidden>Want a new look? Just change it on this page. Your phone picks it up
+            the next morning, or tap <b>Lamp</b> in the Shortcuts app to see it now.</p>
           <details class="more"><summary>Or set it up by hand</summary><div id="manual-slot"></div></details>
         </div>
         <div id="manual">
@@ -264,10 +299,12 @@
           <li>Add <b>Set Wallpaper Photo</b>, choose <b>Lock Screen</b>, then expand it and turn off <b>Show Preview</b> and <b>Crop to Subject</b>.</li>
           <li>Tap the play button once to run it. iOS will ask for permission the first time.</li>
           <li id="night-step" hidden>For the night version, make a second automation with <b>Sunset</b> as the trigger and your Night link, and add your morning link to the first one as usual.</li>
+          <li id="night-step-saved" hidden>For the night version, make a second automation with <b>Sunset</b> as the trigger that does the same thing. In the evening your link gives the dimmed version.</li>
         </ol>
         </div>
         <p class="note">Tip: choose a Lock Screen with no photo filter, so the colors stay true.
-          For the Home Screen too, add a second <b>Get Contents of URL</b> with your Home Screen link and a
+          For the Home Screen too, add a second <b>Get Contents of URL</b> with your Home Screen link (with a saved
+          wallpaper, that's your link followed by <b>/home</b>) and a
           <b>Set Wallpaper Photo</b> set to <b>Home Screen</b>.</p>
       </section>
 
@@ -344,6 +381,11 @@
   let layout = "classic";
   const $ = (id) => document.getElementById(id);
   let theme = "dark";
+  // Personal links: settings saved on the server under a random id; the phone only knows /w/<id>.
+  let wid = localStorage.getItem("lampId") || "";
+  let personalOn = false;   // the server can save (it has storage)
+  let ready = false;        // saved settings are loaded, so autosave can't overwrite them with defaults
+  let pendingVersion = "";  // a saved translation, applied once the list loads
 
   // themes
   function addSwatch(name, bg, fg) {
@@ -360,7 +402,8 @@
   }
   for (const [name, [bg, fg]] of Object.entries(THEMES)) addSwatch(name, bg, fg);
   // photo styles: whatever images are in backgrounds/ on the server, shown as their own swatch
-  fetch("/themes.json").then(r => r.ok ? r.json() : { photos: [] }).then(({ photos }) => {
+  fetch("/themes.json").then(r => r.ok ? r.json() : { photos: [] }).then(({ photos, personal }) => {
+    personalOn = !!personal;
     for (const name of photos) {
       THEMES[name] = ["", "#fff"];
       addSwatch(name, `url(/verse.png?theme=${name}&screen=home&w=600&h=1300) center/cover`, "#fff");
@@ -391,6 +434,7 @@
       const name = v.abbreviation && v.title ? `${v.title} (${v.abbreviation})` : (v.title || v.abbreviation || v.id);
       $("version").add(new Option(name, v.id));
     }
+    if (pendingVersion && list.some(v => v.id === pendingVersion)) $("version").value = pendingVersion;
     $("version-field").hidden = list.length < 2;
     update();
   }).catch(() => {});
@@ -438,7 +482,12 @@
     $("home-url").value = link({ screen: "home" });
     $("night-url").value = link({ mode: "night" });
     $("night-field").hidden = !$("night-on").checked;
-    $("night-step").hidden = !$("night-on").checked;
+    renderSaved();
+    $("night-step").hidden = !$("night-on").checked || savedMode();
+    $("night-step-saved").hidden = !$("night-on").checked || !savedMode();
+    document.querySelectorAll(".night-one").forEach(li => (li.hidden = !$("night-on").checked));
+    if (!$("qr").hidden && !wid) showQR();
+    if (ready && wid) queueSave();
     $("history-link").href = "/history.html?" + new URL(url).searchParams;
     $("own-field").hidden = $("source").value !== "own";
     $("bg-field").hidden = !PLAIN.includes(theme);
@@ -470,6 +519,7 @@
   for (const c of ["fg", "accent", "bg"]) $(c).oninput = () => { colors[c] = true; update(); };
   $("colors-on").onchange = update;
   $("night-on").onchange = update;
+  $("home-on").onchange = update;
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   $("note").oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
   // share a story-sized image of today's verse: the share sheet where supported, otherwise open it
@@ -528,18 +578,163 @@
     $("gallery").appendChild(b);
   }
 
+  // ---- saved wallpapers
+  const origin = () => (location.hostname === "localhost" ? location.origin : `https://${location.host}`);
+  const myLink = () => `${origin()}/w/${wid}`;
+  const savedMode = () => personalOn && !!wid;
+
+  function settingsNow() {
+    const o = Object.fromEntries(new URL(link()).searchParams);
+    if ($("home-on").checked) o.home = "1";
+    if ($("night-on").checked) o.night = "1";
+    return o;
+  }
+
+  // put saved (or shared) settings back into the form
+  function applySettings(st) {
+    theme = st.theme || "dark";
+    layout = st.layout || "classic";
+    const size = `${st.w}x${st.h}`, opts = [...$("model").options];
+    const pick = opts.find(o => o.value === size && (o.dataset.os === "android") === !!st.top) || opts.find(o => o.value === size);
+    if (pick) pick.selected = true;
+    if (st.tz) { if (![...$("tz").options].some(o => o.value === st.tz)) $("tz").add(new Option(st.tz, st.tz)); $("tz").value = st.tz; }
+    if (st.version) { pendingVersion = st.version; if ([...$("version").options].some(o => o.value === st.version)) $("version").value = st.version; }
+    $("widgets-on").checked = st.widgets === "1";
+    $("week-on").checked = st.period === "week";
+    $("season-on").checked = st.season === "1";
+    if (st.verses) { $("source").value = "own"; $("own").value = st.verses; }
+    else $("source").value = [...$("source").options].some(o => o.value === st.plan) ? st.plan : "";
+    const cal = (st.cal || "").split(",");
+    document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
+    $("note").value = st.note || "";
+    let anyColor = false;
+    for (const c of ["fg", "accent", "bg"]) { colors[c] = !!st[c]; if (st[c]) { $(c).value = "#" + st[c]; anyColor = true; } }
+    $("colors-on").checked = anyColor;
+    $("home-on").checked = st.home === "1";
+    $("night-on").checked = st.night === "1";
+    if (st.version || st.period || st.season || st.plan || st.verses || st.cal || st.note || st.night || anyColor) $("more").open = true;
+  }
+
+  let saveTimer, lastSaved = "";
+  async function saveNow(create) {
+    const r = await fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: create ? undefined : wid, settings: settingsNow() }) });
+    if (r.status === 404 && !create) { forget(); throw new Error("gone"); }
+    if (!r.ok) throw new Error("save failed " + r.status);
+    const j = await r.json();
+    lastSaved = JSON.stringify(settingsNow());
+    wid = j.id;
+    localStorage.setItem("lampId", wid);
+    return j;
+  }
+  function queueSave() {
+    if (JSON.stringify(settingsNow()) === lastSaved) return;
+    $("save-state").textContent = "Saving…";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveNow(false)
+      .then(() => ($("save-state").textContent = "Saved"))
+      .catch(() => ($("save-state").textContent = "Couldn't save just now. Your next change will try again")), 700);
+  }
+  function forget() { wid = ""; localStorage.removeItem("lampId"); update(); }
+
+  function renderSaved() {
+    $("saved").hidden = !personalOn;
+    $("plain-card").hidden = personalOn;
+    $("save-new").hidden = !!wid;
+    $("save-have").hidden = !wid;
+    $("relink-note").hidden = savedMode();
+    $("saved-note").hidden = !savedMode();
+    if (wid) { $("my-link").value = myLink(); $("edit-link").href = `/?edit=${wid}`; }
+  }
+
+  $("save-btn").onclick = async () => {
+    $("save-btn").disabled = true;
+    try { await saveNow(true); $("save-state").textContent = "Saved"; update(); }
+    catch { $("save-btn").textContent = "Couldn't save. Try again"; }
+    $("save-btn").disabled = false;
+  };
+  $("forget").onclick = () => { if (confirm("Start a new wallpaper? Your current link keeps its last look, but this page won't change it any more.")) forget(); };
+
+  // copy text that is still being worked out (Safari only allows copying during the tap itself)
+  async function copyLater(textPromise) {
+    try {
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": textPromise.then(t => new Blob([t], { type: "text/plain" })) })]);
+        return;
+      }
+    } catch {}
+    try { await navigator.clipboard.writeText(await textPromise); } catch {}
+  }
+
   // One-tap install: copy this visitor's link, then open the shared Shortcut. The Shortcut reads the
-  // copied link the first time it runs and saves it, so nobody has to paste anything.
+  // copied link the first time it runs and saves it, so nobody has to paste anything. With saving
+  // on, the copied link is their personal /w/<id> link, so later changes need nothing on the phone.
   if (SHORTCUT_URL) {
     $("one-tap").hidden = false;
     $("manual-slot").append($("manual"));  // the by-hand steps move under "Or set it up by hand"
     $("shortcut").href = SHORTCUT_URL;
     $("shortcut").onclick = async (e) => {
       e.preventDefault();
-      try { await navigator.clipboard.writeText($("url").value); } catch {}
+      const text = !personalOn ? Promise.resolve($("url").value)
+        : wid ? Promise.resolve(myLink())
+        : saveNow(true).then(() => { update(); return myLink(); }).catch(() => $("url").value);
+      await copyLater(text);
       location.href = SHORTCUT_URL;
     };
   }
+
+  // ---- on a computer: a QR code that opens this page on the phone, with these choices
+  function showQR() {
+    const target = wid ? `${origin()}/?edit=${wid}` : `${origin()}/?${new URL(link()).searchParams}`;
+    $("qr").src = `/qr.png?u=${encodeURIComponent(target)}`;
+    $("qr").hidden = false;
+  }
+  const onPhone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || matchMedia("(pointer: coarse)").matches;
+  $("qr-card").hidden = onPhone;
+  $("qr-btn").onclick = async () => {
+    if (personalOn && !wid) { try { await saveNow(true); update(); } catch {} }
+    showQR();
+    $("qr-btn").hidden = true;
+  };
+
+  // ---- pick the phone model from the screen size
+  function detectModel() {
+    const ua = navigator.userAgent, ios = /iPhone/.test(ua), android = /Android/i.test(ua);
+    if (!ios && !android) return;
+    const dpr = devicePixelRatio || 1;
+    const a = Math.round(screen.width * dpr), b = Math.round(screen.height * dpr);
+    const [w, h] = [Math.min(a, b), Math.max(a, b)];
+    const opts = [...$("model").options].filter(o => (o.dataset.os === "android") === android);
+    let pick = opts.find(o => { const [ow, oh] = o.value.split("x").map(Number); return Math.abs(ow - w) <= 4 && Math.abs(oh - h) <= 8; });
+    if (!pick && android) pick = opts.find(o => o.textContent.startsWith("Other"));
+    if (pick) {
+      pick.selected = true;
+      $("model-hint").textContent = pick.textContent.startsWith("Other")
+        ? "Sized for most Android phones. Pick yours if it's listed." : "Picked to fit this phone.";
+    }
+    else $("model-hint").textContent = "Choose your phone so the wallpaper fits.";
+  }
+
+  // ---- start: an edit link, a shared link, a saved wallpaper on this device, or a fresh start
+  (async () => {
+    const q = new URLSearchParams(location.search);
+    if (q.get("edit")) { wid = q.get("edit"); localStorage.setItem("lampId", wid); }
+    if (q.get("edit") || q.get("theme")) history.replaceState(null, "", location.pathname);
+    let loaded = false;
+    if (wid) {
+      try {
+        const r = await fetch(`/w/${wid}.json`);
+        if (r.status === 404) { wid = ""; localStorage.removeItem("lampId"); }
+        else if (r.ok) { applySettings((await r.json()).settings); loaded = true; $("save-state").textContent = "Saved"; }
+      } catch {}
+      if (wid && !loaded) $("save-state").textContent = "Couldn't load your saved wallpaper. Reload to try again";
+    }
+    if (!wid && q.get("theme")) applySettings(Object.fromEntries(q));
+    else if (!wid) detectModel();
+    ready = !wid || loaded;  // never autosave over a wallpaper we couldn't load
+    update();
+    lastSaved = wid ? JSON.stringify(settingsNow()) : "";
+  })();
 
   // fake lock screen clock over the preview
   const now = new Date();
