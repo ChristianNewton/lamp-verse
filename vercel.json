@@ -28,6 +28,10 @@
     {
       "source": "/history.json",
       "destination": "/api/wallpaper?history=1"
+    },
+    {
+      "source": "/verse.json",
+      "destination": "/api/wallpaper?verse=1"
     }
   ],
   "functions": {

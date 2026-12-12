@@ -244,7 +244,19 @@
 
       <section class="card" id="setup-ios">
         <h2>3. Set up the Shortcut</h2>
-        <a class="btn" id="shortcut" href="#" hidden>Get the Lamp Shortcut</a>
+        <div id="one-tap" hidden>
+          <a class="btn" id="shortcut" href="#">Add Lamp to my iPhone</a>
+          <ol>
+            <li>Tap the button above. It copies your link, then opens the Lamp Shortcut. Tap <b>Add Shortcut</b>.</li>
+            <li>Open the <b>Shortcuts</b> app and tap <b>Lamp</b> once. It saves your link and sets today's wallpaper.
+              Allow it to paste and to set wallpaper when asked.</li>
+            <li>Make it daily: <b>Automation</b> → <b>+</b> → <b>Time of Day</b> (like 6:00 AM), <b>Daily</b>,
+              <b>Run Immediately</b>, then choose the <b>Lamp</b> shortcut.</li>
+          </ol>
+          <p class="note">Changed your style later? Tap the button again (no need to re-add the Shortcut), then tap <b>Lamp</b> once in the Shortcuts app.</p>
+          <details class="more"><summary>Or set it up by hand</summary><div id="manual-slot"></div></details>
+        </div>
+        <div id="manual">
         <ol>
           <li>Open the <b>Shortcuts</b> app → <b>Automation</b> → <b>+</b> → <b>Time of Day</b>. Pick a time (like 6:00 AM), <b>Daily</b>, and <b>Run Immediately</b>.</li>
           <li>Add <b>Get Contents of URL</b> and paste your link.</li>
@@ -252,6 +264,7 @@
           <li>Tap the play button once to run it. iOS will ask for permission the first time.</li>
           <li id="night-step" hidden>For the night version, make a second automation with <b>Sunset</b> as the trigger and your Night link, and add your morning link to the first one as usual.</li>
         </ol>
+        </div>
         <p class="note">Tip: choose a Lock Screen with no photo filter, so the colors stay true.
           For the Home Screen too, add a second <b>Get Contents of URL</b> with your Home Screen link and a
           <b>Set Wallpaper Photo</b> set to <b>Home Screen</b>.</p>
@@ -495,7 +508,18 @@
     $("gallery").appendChild(b);
   }
 
-  if (SHORTCUT_URL) { $("shortcut").href = SHORTCUT_URL; $("shortcut").hidden = false; }
+  // One-tap install: copy this visitor's link, then open the shared Shortcut. The Shortcut reads the
+  // copied link the first time it runs and saves it, so nobody has to paste anything.
+  if (SHORTCUT_URL) {
+    $("one-tap").hidden = false;
+    $("manual-slot").append($("manual"));  // the by-hand steps move under "Or set it up by hand"
+    $("shortcut").href = SHORTCUT_URL;
+    $("shortcut").onclick = async (e) => {
+      e.preventDefault();
+      try { await navigator.clipboard.writeText($("url").value); } catch {}
+      location.href = SHORTCUT_URL;
+    };
+  }
 
   // fake lock screen clock over the preview
   const now = new Date();

@@ -66,7 +66,12 @@ THEMES = {
 
 # ---------------------------------------------------------------- data
 
+_cooldown = {"until": 0.0, "why": ""}  # after a 429, don't touch the API again until this time
+
+
 def _get(path, params=None):
+    if time.time() < _cooldown["until"]:  # rate limited: fail fast instead of making it worse
+        raise RuntimeError(f"cooling down: {_cooldown['why']}")
     key = os.environ.get("YVP_APP_KEY")
     if not key:
         raise RuntimeError("YVP_APP_KEY is not set")
@@ -80,6 +85,12 @@ def _get(path, params=None):
             return json.load(r)
     except urllib.error.HTTPError as e:
         body = e.read(300).decode("utf-8", "replace")
+        if e.code == 429:  # honor Retry-After if given, else wait two minutes
+            try:
+                wait = max(30, min(900, int(e.headers.get("Retry-After", "120"))))
+            except ValueError:
+                wait = 120
+            _cooldown.update(until=time.time() + wait, why=f"HTTP 429 from {path}, retrying after {wait}s")
         raise RuntimeError(f"HTTP {e.code} from {path}: {body}") from None
 
 
@@ -103,12 +114,14 @@ _failed_at = {}  # id -> time of last failed lookup, so a blip is retried after 
 _failed_why = {}  # id -> last error, shown by /status.json
 
 
-def status():
-    """Setup check for /status.json. Says what's wrong without revealing the key."""
+def status(full=False):
+    """Setup check for /status.json. Says what's wrong without revealing the key.
+    /status.json?full=1 also searches the whole catalog (many API calls; use sparingly)."""
     key = os.environ.get("YVP_APP_KEY", "")
     out = {"key_set": bool(key.strip()), "key_length": len(key.strip()),
            "key_has_spaces_or_quotes": key != key.strip() or any(c in key for c in "\"' "),
-           "versions": {}}
+           "versions": {},
+           "rate_limited": _cooldown["why"] if time.time() < _cooldown["until"] else False}
     for v in VERSIONS:
         b = resolve(v)
         out["versions"][v] = (f"ok: {b['id']} {b['abbreviation'] or b['title']}" if b
@@ -123,6 +136,8 @@ def status():
     except Exception as e:  # noqa: BLE001
         out["licensed_english"] = str(e)[:300]
     try:  # where NIV / CSB / KJV etc. live in the full catalog, licensed or not
+        if not full:
+            raise RuntimeError("add ?full=1 to search the whole catalog")
         want = ("christian standard", "king james", "new international version")
         catalog = english_bibles(all_available=True)
         out["catalog_size"] = len(catalog)
@@ -154,6 +169,9 @@ def english_bibles(all_available=False):
     hit = _lists.get(all_available)
     if hit and time.time() - hit[0] < 86400:
         return hit[1]
+    failed = _lists.get(("failed", all_available))
+    if failed and time.time() - failed[0] < 600:  # don't retry a failed list on every request
+        raise RuntimeError(failed[1])
     out, token = [], None
     for _ in range(20):  # pagination guard
         params = {"language_ranges[]": "en", "page_size": 99}
@@ -161,7 +179,11 @@ def english_bibles(all_available=False):
             params["all_available"] = "true"
         if token:
             params["page_token"] = token
-        page = _get("/bibles", params)
+        try:
+            page = _get("/bibles", params)
+        except Exception as e:
+            _lists[("failed", all_available)] = (time.time(), str(e))
+            raise
         out += [_meta(b) for b in page.get("data", [])]
         token = page.get("next_page_token")
         if not token:
@@ -206,12 +228,11 @@ def resolve(v):
         return bible(v)
     want = v.upper()
     try:
-        for b in english_bibles():
-            if b["abbreviation"].upper() == want:
-                return b
+        licensed = english_bibles()
     except Exception as e:  # noqa: BLE001
         print("lamp: couldn't list licensed bibles:", repr(e))
-    return bible(KNOWN_IDS[want]) if want in KNOWN_IDS else None
+        return bible(KNOWN_IDS[want]) if want in KNOWN_IDS else None
+    return next((b for b in licensed if b["abbreviation"].upper() == want), None)
 
 
 def available_versions():
@@ -1712,21 +1733,62 @@ DEFAULT_TZ = "America/Phoenix"
 # Ones your key isn't licensed for are dropped automatically and appear once licensed.
 DEFAULT_VERSIONS = "NIV,CSB,KJV"
 VERSIONS = [v.strip() for v in os.environ.get("LAMP_VERSIONS", DEFAULT_VERSIONS).split(",") if v.strip()]
-_cache = {}  # (day, version, passage) -> (text, ref); survives while the function stays warm
+_cache = {}  # (date, version, passage) -> (text, ref); survives while the function stays warm
+USFM = re.compile(r"^[1-3A-Z]{3}\.\d{1,3}\.\d{1,3}(-\d{1,3})?$")
 
 
-def _verse(day, version, passage=None):
-    """Today's verse of the day, or a given passage (from a plan or the visitor's own list)."""
-    key = (day, version, passage)
+def fetch_verse(d, version, passage=None):
+    """Straight from YouVersion: the verse of the day for date d, or a given passage."""
+    if passage:
+        text, ref = _passage(version, passage)
+        return _clean(text), ref
+    return verse_of_the_day(d.timetuple().tm_yday, version)
+
+
+def _host():
+    """This site's production address on Vercel; None locally (then there's no CDN to lean on)."""
+    if os.environ.get("LAMP_NO_CDN") == "1":
+        return None
+    return os.environ.get("VERCEL_PROJECT_PRODUCTION_URL") or os.environ.get("LAMP_HOST")
+
+
+def _cdn(path, params):
+    """Read one of our own cached JSON endpoints through Vercel's CDN. A day's verse never changes,
+    so /verse.json is cached for a year: YouVersion is asked once per day (per translation, per
+    region), and every wallpaper after that, on any server instance, reads the cached copy."""
+    host = _host()
+    if not host:
+        return None
+    base = host if host.startswith("http") else f"https://{host}"
+    url = f"{base}{path}?" + urllib.parse.urlencode(params)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "lamp-verse/1.0 (self)"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return json.load(r)
+    except Exception as e:  # noqa: BLE001
+        print(f"lamp: cached {path} unavailable, asking YouVersion directly:", repr(e))
+        return None
+
+
+def _verse(d, version, passage=None):
+    """The verse of the day for date d, or a given passage (from a plan or the visitor's own list):
+    from memory, else the CDN's copy, else YouVersion itself."""
+    key = (d, version, passage)
     if key not in _cache:
-        for k in [k for k in _cache if k[0] != day]:
+        for k in [k for k in _cache if k[0] != d]:
             del _cache[k]
-        if passage:
-            text, ref = _passage(version, passage)
-            _cache[key] = (_clean(text), ref)
+        hit = _cdn("/verse.json", {"date": d.isoformat(), "version": version, "passage": passage or ""})
+        if hit and hit.get("text"):
+            _cache[key] = (hit["text"], hit["ref"])
         else:
-            _cache[key] = verse_of_the_day(day, version)
+            _cache[key] = fetch_verse(d, version, passage)
     return _cache[key]
+
+
+def _versions():
+    """The translations offered, through the CDN's copy of /versions.json when there is one."""
+    hit = _cdn("/versions.json", {})
+    return hit if isinstance(hit, list) and hit else available_versions()
 
 
 def _num(v, default, lo, hi, cast=int):
@@ -1735,6 +1797,21 @@ def _num(v, default, lo, hi, cast=int):
     except (TypeError, ValueError):
         return default
 
+
+# Used only when YouVersion can't be reached (e.g. rate limited), so a wallpaper never fails.
+# King James Version, public domain. The image is cached for minutes, not the day, so the real
+# verse replaces it soon.
+FALLBACK_VERSES = [
+    ("Thy word is a lamp unto my feet, and a light unto my path.", "Psalm 119:105"),
+    ("Be still, and know that I am God.", "Psalm 46:10"),
+    ("Come unto me, all ye that labour and are heavy laden, and I will give you rest.", "Matthew 11:28"),
+    ("Trust in the LORD with all thine heart; and lean not unto thine own understanding.", "Proverbs 3:5"),
+    ("It is of the LORD's mercies that we are not consumed, because his compassions fail not. "
+     "They are new every morning: great is thy faithfulness.", "Lamentations 3:22-23"),
+    ("Peace I leave with you, my peace I give unto you: not as the world giveth, give I unto you. "
+     "Let not your heart be troubled, neither let it be afraid.", "John 14:27"),
+    ("This is the day which the LORD hath made; we will rejoice and be glad in it.", "Psalm 118:24"),
+]
 
 RANDOM_THEMES = ["dark", "night", "sepia", "dawn", "alpine", "starlight", "ocean", "aurora", "linen", "marble"]
 RANDOM_LAYOUTS = [k for k in LAYOUTS if k != "classic"]
@@ -1791,8 +1868,7 @@ def build(qs):
     if "text" in q and os.environ.get("LAMP_ALLOW_TEXT") == "1":
         text, ref = q["text"][:600], q.get("ref", "")[:60]
     else:
-        day = anchor.timetuple().tm_yday
-        avail = available_versions()
+        avail = _versions()
         ids = [b["id"] for b in avail]
         version = q.get("version", ids[0] if ids else VERSIONS[0])
         if version not in ids:  # also accept an abbreviation, e.g. version=KJV
@@ -1804,16 +1880,21 @@ def build(qs):
             opts["series"] = f"Awake AZ · Week {week} · {theme_name}"
         passage = plan[seed % len(plan)] if plan else None
         try:
-            text, ref = _verse(day, version, passage)
-        except Exception as e:  # noqa: BLE001  e.g. bad reference, or missing in that translation
-            print(f"lamp: {version} {passage or 'votd'} failed:", repr(e))
-            fallback = avail[0]["id"] if avail else version
-            if passage:  # a bad reference in a list falls back to the verse of the day
-                text, ref = _verse(day, version)
-            elif fallback != version:
-                text, ref = _verse(day, fallback)
-            else:
-                raise
+            try:
+                text, ref = _verse(anchor, version, passage)
+            except Exception as e:  # noqa: BLE001  e.g. bad reference, or missing in that translation
+                print(f"lamp: {version} {passage or 'votd'} failed:", repr(e))
+                fallback = avail[0]["id"] if avail else version
+                if passage:  # a bad reference in a list falls back to the verse of the day
+                    text, ref = _verse(anchor, version)
+                elif fallback != version:
+                    text, ref = _verse(anchor, fallback)
+                else:
+                    raise
+        except Exception as e:  # noqa: BLE001  API down or rate limited: a built-in verse, briefly
+            print("lamp: using a fallback verse:", repr(e))
+            text, ref = FALLBACK_VERSES[seed % len(FALLBACK_VERSES)]
+            ttl = 300
 
     return render(text, ref, **opts), ttl
 
@@ -1822,20 +1903,21 @@ _history = {}  # date -> {"date", "text", "ref"}; past days never change, so kee
 
 
 def history(version, days=30, today=None):
-    """The last `days` verses of the day, newest first, for /history.json."""
+    """The last `days` verses of the day, newest first, for /history.json. Each day comes from the
+    CDN's year-long copy of /verse.json, so after the first time this costs YouVersion nothing."""
     today = today or datetime.now(ZoneInfo(DEFAULT_TZ)).date()
     want = [today - timedelta(days=i) for i in range(days)]
 
     def one(d):
         key = (d, version)
         if key not in _history:
-            pid = _get(f"/verse-of-the-days/{d.timetuple().tm_yday}")["passage_id"]
-            text, ref = _passage(version, pid)
-            _history[key] = {"date": d.isoformat(), "text": _clean(text), "ref": ref}
+            hit = _cdn("/verse.json", {"date": d.isoformat(), "version": version, "passage": ""})
+            text, ref = (hit["text"], hit["ref"]) if hit and hit.get("text") else fetch_verse(d, version)
+            _history[key] = {"date": d.isoformat(), "text": text, "ref": ref}
         return _history[key]
 
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(3) as ex:  # gently: 60 calls on a cold start
         out = list(ex.map(lambda d: _safe(one, d), want))
     for k in [k for k in _history if k[0] < today - timedelta(days=40)]:
         del _history[k]
@@ -1848,6 +1930,23 @@ def _safe(fn, *a):
     except Exception as e:  # noqa: BLE001
         print("lamp: history entry failed:", repr(e))
         return None
+
+
+def verse_json(qs):
+    """For /verse.json?date=YYYY-MM-DD&version=111&passage=: the text and reference, straight from
+    YouVersion. Only sensible requests are answered, so it can't be used to run up API calls."""
+    q = {k: v[0] for k, v in qs.items()}
+    d = date.fromisoformat(q.get("date", ""))  # ValueError -> 502, not cached
+    today = datetime.now(ZoneInfo("UTC")).date()
+    if not -45 <= (d - today).days <= 2:
+        raise ValueError("date out of range")
+    version, passage = q.get("version", ""), q.get("passage", "")
+    if version not in [b["id"] for b in available_versions()]:
+        raise ValueError("unknown version")
+    if passage and not USFM.match(passage):
+        raise ValueError("bad passage")
+    text, ref = fetch_verse(d, version, passage or None)
+    return {"date": d.isoformat(), "version": version, "passage": passage, "text": text, "ref": ref}
 
 
 def warm():
@@ -1888,19 +1987,21 @@ class handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
                 qs = {"status": ["1"], "_data": [json.dumps(warm())]}
-            if "versions" in qs or "status" in qs or "themes" in qs or "history" in qs:
+            if "versions" in qs or "status" in qs or "themes" in qs or "history" in qs or "verse" in qs:
                 if "_data" in qs:
                     data, cache = json.loads(qs["_data"][0]), "no-store"
+                elif "verse" in qs:  # /verse.json -> one day's verse, cached by the CDN for a year
+                    data, cache = verse_json(qs), "public, max-age=3600, s-maxage=31536000, immutable"
                 elif "history" in qs:  # /history.json -> the last 30 verses of the day
                     avail = available_versions()
                     ids = [b["id"] for b in avail]
                     v = qs.get("version", [""])[0]
                     data = history(v if v in ids else (ids[0] if ids else VERSIONS[0]))
-                    cache = "public, max-age=600, s-maxage=3600" if data else "no-store"
+                    cache = "public, max-age=600, s-maxage=21600" if data else "no-store"
                 elif "themes" in qs:  # /themes.json -> photo styles, for the landing page swatches
                     data, cache = {"photos": list(PHOTOS)}, "public, max-age=3600, s-maxage=3600"
                 elif "status" in qs:  # /status.json -> setup check, never cached
-                    data, cache = status(), "no-store"
+                    data, cache = status(full="full" in qs), "no-store"
                 else:  # /versions.json -> list for the landing page picker
                     data = available_versions()
                     # don't let the CDN hold on to an empty list after a setup problem

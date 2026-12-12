@@ -22,15 +22,20 @@ and an iOS Shortcut automation fetches it every morning and sets it as the lock 
   offered, which feeds the landing page's picker.
 
 ### Caching
-YouVersion is not called on every request:
-1. **CDN:** each unique link (theme + size + timezone + translation) is cached on Vercel's edge until that
-   timezone's midnight. Repeat requests for the same link never reach the function.
-2. **In memory:** while a function instance is warm it keeps today's verse reference (shared by all
-   translations), the text per translation, and each translation's metadata. A new variant is just a
-   fresh image drawn from memory.
+YouVersion is asked for each day's verse **once** (per translation, per Vercel region), with no database:
+1. **The day's verse, cached for a year:** `/verse.json?date=…&version=…` returns one day's text and
+   reference, and Vercel's CDN keeps it for a year (a day's verse never changes). Every wallpaper, on any
+   server instance, reads the verse from there; only the first request of the day reaches YouVersion. The
+   translation list (`/versions.json`) is read the same way. Past verses use the same per-day copies.
+2. **Images:** each unique link is cached on the CDN until that time zone's midnight, so repeat requests
+   never reach the function.
+3. **In memory:** a warm instance also keeps what it has already looked up.
 
-So a cold start costs about two API calls per translation, and after that almost nothing. Nothing is
-stored on disk or in a database. A translation whose lookup fails is retried after 10 minutes.
+If YouVersion rate-limits Lamp (HTTP 429), it stops calling for the time YouVersion asks (two minutes by
+default) and draws a public-domain KJV verse instead, cached for only five minutes. `/status.json` shows
+`rate_limited` while that's happening. `/verse.json` only answers for dates within about a month and for
+offered translations, and errors are never cached. Locally there's no CDN, so the dev server calls
+YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN path).
 
 ## URL options
 | param | default | notes |

@@ -25,6 +25,9 @@ if not os.environ.get("YVP_APP_KEY"):
 
     def fake_get(path, params=None):
         calls["n"] += 1
+        if os.environ.get("LAMP_FAKE_429"):  # simulate YouVersion's rate limit
+            wallpaper._cooldown.update(until=wallpaper.time.time() + 120, why="HTTP 429 (simulated)")
+            raise RuntimeError("HTTP 429 from " + path + ": Rate limit exceeded.")
         print(f"  fake API call #{calls['n']}: {path}")
         parts = path.strip("/").split("/")
         if parts == ["bibles"]:  # licensed list, used to match NIV/CSB/KJV by name
@@ -48,9 +51,19 @@ class Dev(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
-        if u.path in ("/versions.json", "/themes.json", "/history.json"):
+        if u.path == "/verse.json":
+            try:
+                body = json.dumps(wallpaper.verse_json(urllib.parse.parse_qs(u.query))).encode()
+                self.send_response(200)
+            except Exception as e:  # noqa: BLE001
+                body = repr(e).encode()
+                self.send_response(502)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+        elif u.path in ("/versions.json", "/themes.json", "/history.json"):
             data = (wallpaper.available_versions() if u.path == "/versions.json" else
-                    wallpaper.history(wallpaper.available_versions()[0]["id"]) if u.path == "/history.json" else
+                    wallpaper.history((wallpaper.available_versions() or [{"id": "111"}])[0]["id"]) if u.path == "/history.json" else
                     {"photos": list(wallpaper.PHOTOS)})
             body = json.dumps(data).encode()
             self.send_response(200)
