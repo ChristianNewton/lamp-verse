@@ -278,6 +278,11 @@
   @media (hover: none) { .btn:hover { background: var(--wick); } .btn-2:hover { background: var(--raised); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 </style>
+<!-- Vercel Web Analytics (cookieless page views) and Speed Insights; turn both on in the Vercel project -->
+<script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+  window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };</script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
 </head>
 <body>
 <main class="page">
@@ -797,7 +802,7 @@
 
   // "All styles": every style in sections, a grid that runs down the page. Thumbnails load only once
   // the grid is open, and only as they come near the screen.
-  const STYLE_GROUPS = [["plain", "Plain"], ["mountains", "Mountains"], ["forest", "Forest"], ["water", "Water"], ["sky", "Sky"],
+  const STYLE_GROUPS = [["plain", "Plain"], ["art", "Art"], ["mountains", "Mountains"], ["forest", "Forest"], ["water", "Water"], ["sky", "Sky"],
     ["night", "Night"], ["flowers", "Flowers"], ["desert", "Desert"], ["snow", "Snow"], ["abstract", "Abstract"], ["more", "More"]];
   const lazyChips = "IntersectionObserver" in window
     ? new IntersectionObserver((seen) => seen.forEach(e => {

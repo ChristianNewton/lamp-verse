@@ -53,3 +53,12 @@ Photos from [Unsplash](https://unsplash.com), used under the [Unsplash License](
 | whitefloral | https://unsplash.com/photos/white-flowers-on-white-background-p_gmESo9Fco | Annie Spratt |
 | whitebloom | https://unsplash.com/photos/white-flower-in-close-up-photography-zo7-ZyvplAI | Annie Spratt |
 | whitewall | https://unsplash.com/photos/a-black-and-white-photo-of-a-white-wall-mjPs0heWsek | H&CO |
+| azure | https://unsplash.com/photos/BKHnJVbZLQU | Tamanna Rumee |
+| blush | https://unsplash.com/photos/5HFJR4EqKHo | Tamanna Rumee |
+| cerulean | https://unsplash.com/photos/skZ-n32zhZo | Jo Hellboy |
+| ember | https://unsplash.com/photos/Jrxba__1KL4 | Tamanna Rumee |
+| splash | https://unsplash.com/photos/3qp4gNuIyDY | Jo Hellboy |
+| prism | https://unsplash.com/photos/2Qg4y32pdCc | Geordanna Cordero |
+| petal | https://clevelandart.org/art/1930.2162 | Georgia O'Keeffe (Cleveland Museum of Art, CC0) |
+| primary | https://clevelandart.org/art/1967.215 | Piet Mondrian (Cleveland Museum of Art, CC0) |
+| tide | https://clevelandart.org/art/2009.269 | Raymond Jonson (Cleveland Museum of Art, CC0) |
