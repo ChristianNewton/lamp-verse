@@ -327,6 +327,11 @@
           </div>
         </div>
 
+        <div class="field ideas">
+          <span class="label">Start from an idea <small>· tap one, then change anything below</small></span>
+          <div class="rail" id="gallery"></div>
+        </div>
+
         <div class="field">
           <span class="label" id="style-label">Style</span>
           <div class="rail" id="themes" role="group" aria-labelledby="style-label"></div>
@@ -347,6 +352,16 @@
           <div class="under"><button class="link-btn" id="more-layouts" type="button" aria-expanded="false">More layouts</button></div>
         </div>
 
+        <div class="field">
+          <span class="label" id="cal-label">Under the verse <small>· pick any</small></span>
+          <div class="pills" id="cals" role="group" aria-labelledby="cal-label">
+            <button type="button" data-c="">Nothing</button><button type="button" data-c="month">Month</button><button
+              type="button" data-c="weekcal">Week</button><button type="button" data-c="dots">Year in dots</button><button
+              type="button" data-c="reading">Bible in a year</button><button type="button" data-c="season">Church season</button><button
+              type="button" data-c="countdown">Countdown</button>
+          </div>
+        </div>
+
         <div class="field" id="place-field" hidden>
           <span class="label" id="place-label">Verse position <small>(Mac)</small></span>
           <div class="pills" id="places" role="group" aria-labelledby="place-label">
@@ -359,11 +374,6 @@
           <span class="label" id="version-label">Translation</span>
           <div class="pills" id="versions" role="group" aria-labelledby="version-label"></div>
           <select id="version" hidden aria-hidden="true" tabindex="-1"></select>
-        </div>
-
-        <div class="field ideas">
-          <span class="label">Or start from an idea <small>· with calendars and seasons</small></span>
-          <div class="rail" id="gallery"></div>
         </div>
 
         <div class="field">
@@ -1006,6 +1016,9 @@
     document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed", b.dataset.l === layout));
     document.querySelectorAll("#versions button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === $("version").value));
     document.querySelectorAll("#places button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === place));
+    const calOn = [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
+    document.querySelectorAll("#cals button").forEach(b =>
+      b.setAttribute("aria-pressed", b.dataset.c ? calOn.includes(b.dataset.c) : !calOn.length));
     document.querySelectorAll("#devices button").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === device()));
     $("place-field").hidden = device() !== "mac";
     // the top row: the favourites, plus the chosen style when it isn't one of them
@@ -1045,6 +1058,12 @@
     if (!otherDevice()) { phoneSize = $("model").value; phoneOs = device(); phoneOpt = $("model").selectedOptions[0]; }
     update();
   }
+  document.querySelectorAll("#cals button").forEach(b => (b.onclick = () => {
+    const boxes = [...document.querySelectorAll("[data-cal]")];
+    if (!b.dataset.c) boxes.forEach(c => (c.checked = false));
+    else { const c = boxes.find(c => c.dataset.cal === b.dataset.c); c.checked = !c.checked; }
+    update();
+  }));
   $("model").onchange = () => modelChanged();
   // the device pills: the most likely model of that kind; the exact one is in More options
   const kindOpts = (k) => [...$("model").options].filter(o => (o.dataset.os || "iphone") === k);

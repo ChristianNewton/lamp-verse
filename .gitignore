@@ -8,3 +8,4 @@ venv/
 .claude/*
 !.claude/agents/
 .lamp-store.json
+promo/
