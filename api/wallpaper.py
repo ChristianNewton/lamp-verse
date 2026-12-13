@@ -40,6 +40,7 @@ Env: YVP_APP_KEY (required, from https://platform.youversion.com),
 """
 import io
 import json
+import colorsys
 import math
 import os
 import random
@@ -1023,7 +1024,7 @@ def _lay_framed(dr, text, ref, w, box):
         ps = _fit(dr, phrase, "brush", None, inner, int(s * 3.6)) if phrase else 0
         lh = int(s * 2.35)
         pad = int(s * 2.6)
-        frame_h = pad * 2 + lh * (len(top_lines) + len(bot_lines)) + (int(ps * 1.25) if ps else 0) - int(s * 1.3)
+        frame_h = pad * 2 + lh * (len(top_lines) + len(bot_lines)) + (int(ps * 1.45) if ps else 0) - int(s * 1.3)
         ref_s = int(s * 1.7)
         block_h = frame_h + int(s * 2.2) + int(ref_s * 1.2)
         if block_h <= max_h:
@@ -1037,7 +1038,7 @@ def _lay_framed(dr, text, ref, w, box):
         pf = _font("brush", ps)
         y += int(ps * 0.05)
         _text(ops, y - int(s * 0.6), phrase, pf, "accent")
-        y += int(ps * 1.2)
+        y += int(ps * 1.4)
     for line in bot_lines:
         _text(ops, y, line, caps, "main", tr)
         y += lh
@@ -1119,7 +1120,7 @@ def _lay_elegant(dr, text, ref, w, box):
         ps = _fit(dr, phrase, "display-italic", "Regular", inner, int(w * 0.17))
         lh = int(s * 1.8)
         ref_s = max(18, int(s * 0.85))
-        block_h = (lh * (len(top_lines) + len(bot_lines)) + int(ps * 1.25)
+        block_h = (lh * (len(top_lines) + len(bot_lines)) + int(ps * 1.45)
                    + int(s * 2.6) + ref_s)
         if block_h <= max_h:
             break
@@ -1128,7 +1129,7 @@ def _lay_elegant(dr, text, ref, w, box):
         _text(ops, y, line, small, "main", tr)
         y += lh
     _text(ops, y, phrase, _font("display-italic", ps, "Regular"), "main")
-    y += int(ps * 1.25)
+    y += int(ps * 1.45)
     for line in bot_lines:
         _text(ops, y, line, small, "main", tr)
         y += lh
@@ -1180,7 +1181,7 @@ def _lay_statement(dr, text, ref, w, box):
     for s in range(int(w * 0.21), 20, -2):
         f = _font("verse", s, "Bold")
         lines = _wrap_t(dr, text, f, width)
-        lh = int(s * 1.02)
+        lh = int(s * 1.1)
         block = lh * len(lines)
         if block <= H * 0.95 and max(_tw(dr, l, f) for l in lines) <= width:
             break
@@ -1205,7 +1206,7 @@ def _lay_statement(dr, text, ref, w, box):
 def _lay_sideways(dr, text, ref, w, box):
     """The key phrase runs up the left edge in tall capitals; the verse sits beside it."""
     before, phrase, after = _emphasis(text, 26)
-    rest = _context(text, before, phrase, after)  # the verse without the phrase shown large
+    rest = text  # the whole verse reads better than one with "…" where the phrase was
     word = (phrase or _keyword(text)).upper().rstrip(".!?")
     x0, y0, x1, y1 = box
     H = y1 - y0
@@ -1283,7 +1284,7 @@ def _lay_orbit(dr, text, ref, w, box):
     """The key phrase in heavy capitals inside a tilted orbit ring, with sparkles; the full verse
     small beneath."""
     before, phrase, after = _emphasis(text, 20)
-    rest = _context(text, before, phrase, after)  # the verse without the phrase shown large
+    rest = text  # the whole verse reads better than one with "…" where the phrase was
     phrase = (phrase or _keyword(text)).upper().rstrip(".,;:")
     x0, y0, x1, y1 = box
     H = y1 - y0
@@ -1333,29 +1334,188 @@ def _lay_keyword(dr, text, ref, w, box):
     word = _keyword(text).upper()
     x0, y0, x1, y1 = box
     H = y1 - y0
-    for s in range(int(w * 0.036), 12, -1):
+    for s in range(int(w * 0.046), 12, -1):
         f = _font("display-italic", s, "Regular")
-        lines = _wrap_t(dr, text.upper(), f, w * 0.8, s * 0.04)
-        lh = int(s * 1.35)
-        rs = max(14, int(s * 0.7))
+        lines = _wrap_t(dr, text, f, w * 0.8)
+        lh = int(s * 1.4)
+        rs = max(18, int(s * 0.7))
         ks = _fit(dr, word, "verse", "Medium", w * 0.7, int(w * 0.24), 0.06)
         block = lh * len(lines) + int(s * 1.6) + rs + int(ks * 0.7) + int(ks * 1.0)
         if block <= H:
             break
     ops, y = [], 0
     for l in lines:
-        _text(ops, y, l, f, "main", s * 0.04)
+        _text(ops, y, l, f, "main")
         y += lh
     y += int(s * 1.6) - lh + s
-    _text(ops, y, ref.upper(), _font("display-italic", rs, "Regular"), "sub", rs * 0.12)
+    _text(ops, y, ref.upper(), _font("ref", rs, "Medium"), "sub", rs * 0.2)
     y += rs + int(ks * 0.7)
     _text(ops, y, word, _font("verse", ks, "Medium"), "main", ks * 0.06)
     return ops, block, s
 
 
+def _lay_quiet(dr, text, ref, w, box):
+    """Small and left-aligned, low on the screen, so the photo does the talking."""
+    x0, y0, x1, y1 = box
+    H, left, width = y1 - y0, w * 0.10, w * 0.66
+    for s in range(int(w * 0.044), 14, -1):
+        f = _font("verse", s, "Regular")
+        lines = _wrap_t(dr, text, f, width)
+        lh = int(s * 1.5)
+        rs = max(16, int(s * 0.62))
+        block = lh * len(lines) + int(s * 1.2) + rs
+        if block <= H * 0.6:
+            break
+    ops, y = [], H - block
+    for line in lines:
+        _text(ops, y, line, f, "main", x=left)
+        y += lh
+    y += int(s * 1.2) - lh + s
+    _text(ops, y, ref.upper(), _font("ref", rs, "Medium"), "sub", rs * 0.22, x=left)
+    return ops, H, s
+
+
+def _lay_editorial(dr, text, ref, w, box):
+    """Like a magazine page: the reference in small spaced capitals over a short rule, then the verse
+    in a larger serif, left-aligned."""
+    x0, y0, x1, y1 = box
+    H, left, width = y1 - y0, w * 0.10, w * 0.80
+    for s in range(int(w * 0.068), 16, -1):
+        f = _font("verse", s, "Regular")
+        lines = _wrap_t(dr, text, f, width)
+        lh = int(s * 1.32)
+        rs = max(16, int(s * 0.42))
+        block = rs + int(s * 1.5) + lh * len(lines)
+        if block <= H:
+            break
+    ops = []
+    _text(ops, 0, ref.upper(), _font("ref", rs, "SemiBold"), "sub", rs * 0.3, x=left)
+    ops.append({"k": "rule", "x": left, "y": rs + int(s * 0.55), "len": w * 0.09, "fill": "accent",
+                "width": max(2, w // 400)})
+    y = rs + int(s * 1.5)
+    for line in lines:
+        _text(ops, y, line, f, "main", x=left)
+        y += lh
+    return ops, block, s
+
+
+def _lay_collage(dr, text, ref, w, box):
+    """The boldest one: every line a different size and typeface, the key phrase huge and in color,
+    small linking words ("a", "for my") turned on their side beside the line they lead into, and one
+    line tilted. It still reads top to bottom, line by line."""
+    before, phrase, after = _emphasis(text)
+    x0, y0, x1, y1 = box
+    max_h = y1 - y0
+
+    def chunks(t, target):  # short lines, broken after punctuation where it can
+        out, cur = [], ""
+        for wd in t.split():
+            if cur and len(cur) + 1 + len(wd) > target:
+                out.append(cur)
+                cur = wd
+            else:
+                cur = (cur + " " + wd).strip()
+            if cur and cur[-1] in ",;:.!?" and len(cur) >= target * 0.45:
+                out.append(cur)
+                cur = ""
+        return out + ([cur] if cur else [])
+
+    def plan(target):
+        segs = [(c, False) for c in chunks(before, target)]
+        if phrase:
+            segs.append((phrase, True))
+        segs += [(c, False) for c in chunks(after, target)]
+        rows, carry = [], []
+        for i, (c, is_key) in enumerate(segs):
+            ws = c.split()
+            # a line of only small words ("a", "to you") leads into the next line instead
+            if (not is_key and i + 1 < len(segs) and all(_bare(x) in STOP for x in ws)
+                    and len(" ".join(carry + ws)) <= 14):
+                carry += ws
+                continue
+            lead, carry = carry, []
+            while len(ws) > 1 and _bare(ws[0]) in STOP and len(" ".join(lead + ws[:1])) <= 7:
+                lead.append(ws.pop(0))
+            rows.append((" ".join(lead), " ".join(ws), is_key))
+        return rows
+
+    # typefaces in turn (the big condensed face is kept for the key phrase)
+    cycle = [("sans", "Light", True), ("display-italic", "Regular", False), ("verse", "Bold", False),
+             ("brush", None, False)]
+    caps = {"condensed": int(w * 0.26), "sans": int(w * 0.085), "display-italic": int(w * 0.13),
+            "brush": int(w * 0.14), "verse": int(w * 0.11)}
+    side_gap = w * 0.025
+
+    def line(s_text, name, weight, avail, cap, tr_em):
+        s = _fit(dr, s_text, name, weight, avail, cap, tr_em)
+        t = _text_tile(s_text, _font(name, s, weight), s * tr_em)
+        return t.crop(t.getbbox() or (0, 0, 1, 1))
+
+    for target in (12, 14, 16, 19, 22, 26, 30):
+        for scale in (1.0, 0.9, 0.8, 0.7):
+            inner = (x1 - x0) * 1.06 * scale
+            rows, k = [], 0
+            for lead, body, is_key in plan(target):
+                if is_key:
+                    name, weight, upper = "condensed", None, True
+                else:
+                    name, weight, upper = cycle[k % len(cycle)]
+                    k += 1
+                s_text = body.upper() if upper else body
+                tr_em = 0.12 if name == "sans" else 0
+                cap = int(caps[name] * scale)
+                t = line(s_text, name, weight, inner, cap, tr_em)
+                side, flat = None, False
+                if lead:
+                    lt = lead.upper()
+                    # sideways: as tall as the line allows, then the line refitted beside it
+                    ls = int(min(t.height * 0.42, w * 0.07 * scale))
+                    lf = _font("sans", ls, "SemiBold")
+                    longest = _tw(dr, lt, lf, ls * 0.15)
+                    if longest > t.height * 0.95:
+                        ls = max(14, int(ls * t.height * 0.95 / longest))
+                    side = _rotate(_text_tile(lt, _font("sans", ls, "SemiBold"), ls * 0.15), 90)
+                    if ls < w * 0.03 * scale:  # too small upright: set it flat above the line instead
+                        fs = max(16, int(w * 0.042 * scale))
+                        side, flat = _text_tile(lt, _font("sans", fs, "SemiBold"), fs * 0.2), True
+                        side = side.crop(side.getbbox() or (0, 0, 1, 1))
+                    else:
+                        t = line(s_text, name, weight, inner - side.width - side_gap, cap, tr_em)
+                if name == "brush":
+                    t = _rotate(t, 5)  # the hand-lettered lines tilt up a little
+                rows.append((t, side, flat, "accent" if is_key else "main"))
+            gap = int(w * 0.024 * scale)
+            heights = [(side.height + gap // 2 + t.height) if flat else
+                       max(t.height, side.height if side is not None else 0)
+                       for t, side, flat, _ in rows]
+            rs = max(16, int(w * 0.034 * scale))
+            block_h = sum(heights) + gap * (len(rows) - 1) + int(rs * 2.2) + rs
+            if block_h <= max_h:
+                break
+        if block_h <= max_h:
+            break
+
+    ops, y = [], 0
+    for (t, side, flat, fill), rh in zip(rows, heights):
+        if side is None:
+            ops.append({"k": "tile", "img": t, "x": (w - t.width) / 2, "y": y, "fill": fill})
+        elif flat:
+            ops.append({"k": "tile", "img": side, "x": (w - side.width) / 2, "y": y, "fill": "sub"})
+            ops.append({"k": "tile", "img": t, "x": (w - t.width) / 2, "y": y + side.height + gap // 2, "fill": fill})
+        else:  # linking words upright beside the line, sitting on the same baseline
+            sx = (w - side.width - side_gap - t.width) / 2
+            ops.append({"k": "tile", "img": side, "x": sx, "y": y + rh - side.height, "fill": "sub"})
+            ops.append({"k": "tile", "img": t, "x": sx + side.width + side_gap, "y": y + rh - t.height, "fill": fill})
+        y += rh + gap
+    y += int(rs * 2.2) - gap
+    _text(ops, y, ref.upper(), _font("sans", rs, "SemiBold"), "sub", rs * 0.3)
+    return ops, block_h, rs
+
+
 LAYOUTS = {"classic": _lay_classic, "framed": _lay_framed, "bold": _lay_bold, "elegant": _lay_elegant,
            "statement": _lay_statement, "sideways": _lay_sideways, "lettered": _lay_lettered,
-           "orbit": _lay_orbit, "keyword": _lay_keyword}
+           "orbit": _lay_orbit, "keyword": _lay_keyword, "quiet": _lay_quiet, "editorial": _lay_editorial,
+           "collage": _lay_collage}
 
 
 def _hgradient(w, h, c1, c2):
@@ -1428,6 +1588,9 @@ def _draw_ops(masks, ops, oy):
         elif k == "line":
             y = oy + op["y"]
             d.line([(w / 2 - op["half"], y), (w / 2 + op["half"], y)], fill=255, width=op["width"])
+        elif k == "rule":  # a short left-anchored line
+            y = oy + op["y"]
+            d.line([(op["x"], y), (op["x"] + op["len"], y)], fill=255, width=op["width"])
         elif k == "poly":
             d.line([(x, oy + y) for x, y in op["pts"]], fill=255, width=op["width"], joint="curve")
         elif k == "rect":
@@ -1498,9 +1661,14 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         return _encode(img, theme in arts)
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
-    accent = ((("#" + accent),) * 2 if accent else
-              ("#c2185b", "#e8590c") if on_light else ("#ff5fa2", "#ffa34d"))
+    accent = (("#" + accent),) * 2 if accent else _accent_for(img, on_light, theme in arts, seed)
 
+    # iPad (square, so it survives rotation) and Mac (landscape): the verse is set in a phone-shaped
+    # column in the middle, so every layout looks the same as on the phone, just with more photo around it.
+    full_w, dx = w, 0
+    if w > h * 0.62:
+        w = int(h * 0.62)
+        dx = (full_w - w) // 2
     margin = int(w * 0.11)
     dr = ImageDraw.Draw(img)
     band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series)
@@ -1524,6 +1692,12 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         size = int(size * _scale_text(masks, w, box, 0.84 if textsize == "small" else 1.2))
     if band:
         _draw_ops(masks, band, band_y)
+    if dx:  # move the column into the middle of the wide picture
+        for k, m in masks.items():
+            wide = Image.new("L", (full_w, h), 0)
+            wide.paste(m, (dx, 0))
+            masks[k] = wide
+        w = full_w
     if shadow:  # soft dark halo so light text stays readable over busy art
         union = ImageChops.lighter(ImageChops.lighter(masks["main"], masks["sub"]), masks["accent"])
         halo = union.filter(ImageFilter.GaussianBlur(max(size, 20) * 0.28)).point(lambda v: int(v * 0.42))
@@ -1534,6 +1708,35 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
 
     return _encode(img, theme in arts)
+
+
+# Accent colors for plain styles, one picked per day so Sideways, Orbit and the rest aren't always the
+# same color: amber, sky, sage, rose, lavender (light on dark backgrounds, deep on light ones).
+ACCENTS_DARK = [("#f5a35c", "#f7c873"), ("#7cc4f0", "#a9d8f5"), ("#9fd4a8", "#c7e6b0"),
+                ("#f29bb0", "#f7c1a8"), ("#b9a7f5", "#d6c4f2")]
+ACCENTS_LIGHT = [("#a4462a", "#c0612f"), ("#1f5f8b", "#2f7fa8"), ("#3f6b45", "#5d8a3f"),
+                 ("#9c2f55", "#b5473c"), ("#5b4a9e", "#7a4c9a")]
+
+
+def _accent_for(img, on_light, is_art, seed):
+    """An accent that belongs to the picture: a photo's own strongest color, lifted for dark
+    backgrounds or deepened for light ones. Plain styles (and colorless photos) get the day's color."""
+    if is_art:
+        px = img.resize((40, 40)).convert("HSV").getdata()
+        x = y = wt = 0.0
+        for hh, ss, vv in px:  # average hue, weighted by how colorful each pixel is
+            k = (ss / 255) ** 2 * (vv / 255)
+            a = hh / 255 * 2 * math.pi
+            x, y, wt = x + k * math.cos(a), y + k * math.sin(a), wt + k
+        if wt / len(px) > 0.02:
+            hue = (math.atan2(y, x) / (2 * math.pi)) % 1.0
+            def hsv(hh, ss, vv):
+                r, g, b = colorsys.hsv_to_rgb(hh % 1.0, ss, vv)
+                return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+            if on_light:
+                return hsv(hue, 0.70, 0.42), hsv(hue + 0.04, 0.65, 0.55)
+            return hsv(hue, 0.45, 1.0), hsv(hue + 0.05, 0.35, 1.0)
+    return random.Random(f"accent-{seed}").choice(ACCENTS_LIGHT if on_light else ACCENTS_DARK)
 
 
 def _scale_text(masks, w, box, k):
@@ -1975,8 +2178,25 @@ FALLBACK_VERSES = [
     ("The LORD has done it this very day; let us rejoice today and be glad.", "Psalm 118:24"),
 ]
 
-RANDOM_THEMES = ["dark", "night", "sepia", "dawn", "alpine", "starlight", "ocean", "aurora", "linen", "marble"]
+RANDOM_THEMES = ["dark", "night", "sepia"]  # plus every photo style; the drawn styles are retired
 RANDOM_LAYOUTS = [k for k in LAYOUTS if k != "classic"]
+
+
+def _daily(options, day, salt):
+    """Surprise me: works through every option in a shuffled order, one a day, then reshuffles,
+    so it never shows the same one two days running and nothing comes up twice before the rest."""
+    n = len(options)
+    if n < 2:
+        return options[0]
+    def deck(k):
+        d = list(options)
+        random.Random(f"{salt}-{k}").shuffle(d)
+        return d
+    k, i = divmod(day, n)
+    d = deck(k)
+    if d[0] == deck(k - 1)[-1]:  # a new shuffle mustn't start with the one the last ended on
+        d[0], d[1] = d[1], d[0]
+    return d[i]
 
 
 def build(qs):
@@ -2000,11 +2220,10 @@ def build(qs):
     seed = anchor.toordinal()
 
     theme, layout = q.get("theme", "dark"), q.get("layout", "classic")
-    pick = random.Random(f"surprise-{seed}")
     if theme == "random":
-        theme = pick.choice(RANDOM_THEMES + list(PHOTOS))
+        theme = _daily(RANDOM_THEMES + sorted(PHOTOS), seed, "theme")
     if layout == "random":
-        layout = pick.choice(RANDOM_LAYOUTS)
+        layout = _daily(RANDOM_LAYOUTS, seed, "layout")
     if q.get("season") == "1" and season(today):  # church year: Advent, Christmas, Lent, Easter
         theme = season(today)
     photo = None
@@ -2018,7 +2237,9 @@ def build(qs):
 
     # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
     top = _num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float)
-    size = dict(w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3200), top=top)
+    size = dict(w=_num(q.get("w"), 1206, 600, 3456), h=_num(q.get("h"), 2622, 1000, 3200), top=top)
+    if size["w"] > size["h"]:  # Mac desktop: centered, clear of the menu bar and Dock
+        size.update(top=_num(q.get("top"), 0.22, 0.1, 0.55, float), bottom=0.80, band_bottom=0.84)
     if q.get("format") == "story":  # for sharing: Instagram/Facebook story size, no clock to clear
         size = dict(w=1080, h=1920, top=0.10, bottom=0.90, band_bottom=0.90)
     cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week"))
@@ -2413,9 +2634,15 @@ def _is_evening(settings):
     return hour >= 16 or hour < 4
 
 
-def personal(wid, what, base):
-    """What /w/<id> serves. what = "" (Lock Screen image), "home" (Home Screen image) or "json"."""
+def personal(wid, what, base, size=""):
+    """What /w/<id> serves. what = "" (Lock Screen image), "home" (Home Screen image) or "json".
+    size = "2752x2752" (from /w/<id>/2752x2752): the same look sized for another device, like an
+    iPad or a Mac, so one saved wallpaper matches on every screen."""
     settings = load_settings(wid)
+    m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size or "")
+    if m:
+        settings = dict(settings, w=m.group(1), h=m.group(2))
+        settings.pop("top", None)  # the Android clock offset is a phone thing
     links = links_for(settings, base)
     if what == "json":
         lock = links["night"] if links["night"] and _is_evening(settings) else links["lock"]
@@ -2693,7 +2920,7 @@ class handler(BaseHTTPRequestHandler):
                 base = _base(self.headers)
                 what = qs.get("what", [""])[0]
                 try:
-                    out = personal(qs["wid"][0], what, base)
+                    out = personal(qs["wid"][0], what, base, qs.get("size", [""])[0])
                 except KeyError:
                     return self._send(404, b"This Lamp link wasn't found. Make a new one at the website.",
                                       "text/plain")

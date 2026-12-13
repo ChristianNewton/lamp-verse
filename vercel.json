@@ -42,6 +42,14 @@
       "destination": "/api/wallpaper?wid=:id&what=home"
     },
     {
+      "source": "/w/:id/:size/home",
+      "destination": "/api/wallpaper?wid=:id&size=:size&what=home"
+    },
+    {
+      "source": "/w/:id/:size",
+      "destination": "/api/wallpaper?wid=:id&size=:size"
+    },
+    {
       "source": "/w/:id",
       "destination": "/api/wallpaper?wid=:id"
     },

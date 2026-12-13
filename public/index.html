@@ -48,6 +48,10 @@
   .stage { display: flex; flex-direction: column; align-items: center; margin-bottom: 24px; }
   .phone { width: 240px; aspect-ratio: 1206 / 2622; border-radius: 13.5% / 6.2%; padding: 8px; background: #000;
            box-shadow: 0 24px 48px -12px rgba(0, 0, 0, .6); position: relative; }
+  .phone.tablet { border-radius: 5%; padding: 10px; }
+  .phone.laptop { width: min(100%, 340px); border-radius: 3%; padding: 6px; }
+  .phone.laptop .screen { border-radius: 1.5%; }
+  .phone.laptop .clock, .phone.laptop .date, .phone.laptop .widgets { display: none; }
   .screen { position: relative; width: 100%; height: 100%; border-radius: 12% / 5.6%; overflow: hidden; background: var(--surface); }
   .screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
   #preview-next { opacity: 0; transition: opacity 280ms var(--ease); }
@@ -251,6 +255,7 @@
     .layout { display: grid; grid-template-columns: 340px minmax(0, 640px); gap: 72px; align-items: start; }
     .stage { position: sticky; top: 32px; margin: 0; }
     .phone { width: 300px; }
+    .phone.tablet { width: 320px; }
     .clock { font-size: 64px; }
     .date { font-size: 15px; }
     .step { margin-bottom: 32px; }
@@ -270,7 +275,7 @@
     <h1>Lamp</h1>
     <p class="verse">&ldquo;Your word is a lamp for my feet, a light on my path.&rdquo;</p>
     <p class="cite">Psalm 119:105 (NIV)</p>
-    <p class="lede">A free lock screen for iPhone and Android that shows the verse of the day and updates itself every morning.</p>
+    <p class="lede">A free lock screen for iPhone, iPad and Android, and a desktop for your Mac, that shows the verse of the day and updates itself every morning.</p>
   </header>
 
   <div class="layout">
@@ -416,7 +421,7 @@
             <h3>Phone and time zone</h3>
             <div class="grid2">
               <div>
-                <label class="label" for="model">Phone</label>
+                <label class="label" for="model">Device</label>
                 <select id="model">
                   <optgroup label="iPhone">
                     <option value="1206x2622" selected>iPhone 18 Pro</option>
@@ -438,6 +443,21 @@
                     <option value="1440x3120" data-os="android">Galaxy S25 Ultra / S25+ / S24 Ultra</option>
                     <option value="1080x2340" data-os="android">Galaxy S25 / S24 / A-series</option>
                     <option value="1080x2400" data-os="android">Other Android</option>
+                  </optgroup>
+                  <!-- iPad wallpapers are square (the longest side both ways) so they fit when the iPad turns -->
+                  <optgroup label="iPad">
+                    <option value="2752x2752" data-os="ipad">iPad Pro 13″</option>
+                    <option value="2420x2420" data-os="ipad">iPad Pro 11″</option>
+                    <option value="2732x2732" data-os="ipad">iPad Air 13″</option>
+                    <option value="2360x2360" data-os="ipad">iPad Air 11″ / iPad</option>
+                    <option value="2266x2266" data-os="ipad">iPad mini</option>
+                  </optgroup>
+                  <optgroup label="Mac">
+                    <option value="2560x1664" data-os="mac">MacBook Air 13″</option>
+                    <option value="2880x1864" data-os="mac">MacBook Air 15″</option>
+                    <option value="3024x1964" data-os="mac">MacBook Pro 14″</option>
+                    <option value="3456x2234" data-os="mac">MacBook Pro 16″</option>
+                    <option value="3456x1944" data-os="mac">iMac / Studio Display / other screens</option>
                   </optgroup>
                 </select>
               </div>
@@ -574,6 +594,27 @@
                   the permissions it asks for. Tasker works the same way.</p></div></li>
               </ol>
             </div>
+            <!-- Mac -->
+            <div id="setup-mac" hidden>
+              <p class="sub" style="margin-top:8px">The same look as your phone, on your Mac's desktop. A small Shortcut
+                downloads today's picture and sets it.</p>
+              <ol class="checklist">
+                <li><h3>Make a Shortcut</h3><div class="body"><p>Open <b>Shortcuts</b> on your Mac. In
+                  <b>Shortcuts → Settings → Advanced</b>, turn on <b>Allow Running Scripts</b>. Then click <b>+</b> to make a
+                  new Shortcut and name it <b>Lamp</b>.</p></div></li>
+                <li><h3>Add this script</h3><div class="body"><p>Add the <b>Run Shell Script</b> action and replace its
+                  text with this:</p>
+                  <div class="url"><textarea id="mac-script" readonly rows="5" spellcheck="false"></textarea>
+                    <button class="btn-2" type="button" data-copy="mac-script">Copy</button></div></div></li>
+                <li><h3>Run it once</h3><div class="body"><p>Click <b>▶</b>. Allow Shortcuts to control
+                  <b>System Events</b> when your Mac asks. Your desktop now shows today's verse.</p></div></li>
+                <li><h3>Make it daily</h3><div class="body"><p>Click <b>Automation</b> in the sidebar, then <b>+</b> →
+                  <b>Time of Day</b>: 6:00 AM, Daily, <b>Run Immediately</b>, and choose <b>Lamp</b>. This needs macOS
+                  Tahoe; on older Macs, run Lamp when you'd like the new verse.</p></div></li>
+              </ol>
+              <p class="help">Rather not? <a id="mac-save" href="#" download="lamp.png">Download today's picture</a> and set it in
+                <b>System Settings → Wallpaper</b>.</p>
+            </div>
           </details>
         </div>
 
@@ -671,11 +712,15 @@
   const THEME_NAMES = { random: "Surprise me", photo: "Your photo" };
   const PLAIN = ["dark", "light", "sepia", "night"];
   // shown at first; everything else waits behind "More styles" / "More layouts"
-  const BASIC_THEMES = ["dark", "light", "sepia", "dawn", "ocean", "marble", "random"];
-  const BASIC_LAYOUTS = ["classic", "framed", "bold", "elegant", "random"];
+  // Photo styles come from backgrounds/ on the server. These show first; the rest wait behind "More styles".
+  const BASIC_THEMES = ["dark", "light", "horizon", "tree", "ridges", "curve", "dappled", "ripple", "random"];
+  // Drawn styles from before the photo styles: kept working for anyone using one, never offered.
+  const RETIRED = ["dawn", "alpine", "starlight", "ocean", "aurora", "linen", "marble", "advent", "christmas", "lent", "easter"];
+  const BASIC_LAYOUTS = ["classic", "quiet", "editorial", "elegant", "bold", "collage", "random"];
   const LAYOUTS = {
     classic: "Classic", framed: "Framed", bold: "Bold", elegant: "Elegant", statement: "Statement",
-    sideways: "Sideways", lettered: "Lettered", orbit: "Orbit", keyword: "Keyword", random: "Surprise me",
+    sideways: "Sideways", lettered: "Lettered", orbit: "Orbit", keyword: "Keyword", quiet: "Quiet",
+    editorial: "Editorial", collage: "Collage", random: "Surprise me",
   };
   const $ = (id) => document.getElementById(id);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -701,7 +746,7 @@
     b.dataset.theme = name;
     const chip = document.createElement("span");
     chip.className = "chip";
-    if (name === "random") for (const t of ["dawn", "ocean", "marble", "sepia"]) { const i = document.createElement("i"); i.style.background = THEMES[t][0]; chip.append(i); }
+    if (name === "random") for (let k = 0; k < 4; k++) chip.append(document.createElement("i"));  // filled once photos load
     else if (bg) chip.style.background = bg;
     const label = document.createElement("span");
     label.className = "name";
@@ -710,6 +755,7 @@
     if (name === "random") b.title = "A different style every day";
     b.onclick = () => { theme = name; update(); };
     if (!BASIC_THEMES.includes(name)) { b.classList.add("extra"); b.hidden = true; }
+    if (RETIRED.includes(name)) b.classList.add("retired");
     $("themes").insertBefore(b, $("themes").querySelector(".surprise"));
   }
   for (const [name, [bg]] of Object.entries(THEMES)) if (name !== "photo") addSwatch(name, bg);
@@ -720,8 +766,12 @@
     for (const name of photos) {
       THEMES[name] = ["", "#fff"];
       addSwatch(name, `url(/verse.png?theme=${name}&screen=home&w=600&h=1300) center/cover`);
-      if (name === "haze") { const b = $("themes").querySelector('[data-theme="haze"]'); b.hidden = false; b.classList.remove("extra"); }
     }
+    // Surprise me: a little mosaic of real photo styles
+    const pics = ["ridges", "dunes", "stars", "lake"].filter(n => photos.includes(n));
+    $("themes").querySelectorAll(".surprise .chip i").forEach((i, k) => {
+      if (pics[k]) i.style.background = `url(/verse.png?theme=${pics[k]}&screen=home&w=600&h=1300) center/cover`;
+    });
     update();
   }).catch(() => {});
 
@@ -759,8 +809,13 @@
 
   const colors = { fg: false, accent: false, bg: false };  // only colors the visitor changed go in the link
   const isAndroid = () => $("model").selectedOptions[0].dataset.os === "android";
+  const device = () => $("model").selectedOptions[0].dataset.os || "iphone";  // iphone, android, ipad, mac
+  const otherDevice = () => ["ipad", "mac"].includes(device());
+  // The saved wallpaper keeps the phone's size; an iPad or Mac gets the same look at its own size
+  // from /w/<id>/<WxH>, so picking one here never changes what the phone shows.
+  let phoneSize = "1206x2622";
   const origin = () => (location.hostname === "localhost" ? location.origin : `https://${location.host}`);
-  const myLink = () => `${origin()}/w/${wid}`;
+  const myLink = () => `${origin()}/w/${wid}` + (otherDevice() ? `/${$("model").value}` : "");
   // runs the Lamp Shortcut, handing it the link (it keeps it from the first run on)
   const runUrl = (l) => `shortcuts://run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`;
 
@@ -849,7 +904,10 @@
     for (const id of ["clock", "date", "widgets"]) $(id).style.color = ink;
     showPreview(url);
     const [w, h] = $("model").value.split("x");
-    $("phone").style.aspectRatio = `${w} / ${h}`;
+    // an iPad shows the middle of its square picture, upright
+    $("phone").style.aspectRatio = device() === "ipad" ? "3 / 4" : `${w} / ${h}`;
+    $("phone").classList.toggle("tablet", device() === "ipad");
+    $("phone").classList.toggle("laptop", device() === "mac");
     modelHint();
     renderSetup();
     if (!onPhone) queueQR();
@@ -857,7 +915,7 @@
     credit();
   }
 
-  $("model").onchange = () => { detected = false; update(); };
+  $("model").onchange = () => { detected = false; if (!otherDevice()) phoneSize = $("model").value; update(); };
   for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize"]) $(id).onchange = update;
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   let typing;
@@ -870,7 +928,9 @@
       const open = $(btn).getAttribute("aria-expanded") !== "true";
       $(btn).setAttribute("aria-expanded", open);
       $(btn).textContent = open ? "Fewer" : label;
-      $(box).querySelectorAll(".extra").forEach(el => { el.hidden = !open && el.getAttribute("aria-pressed") !== "true"; });
+      $(box).querySelectorAll(".extra").forEach(el => {
+        el.hidden = (!open || el.classList.contains("retired")) && el.getAttribute("aria-pressed") !== "true";
+      });
     };
   }
 
@@ -900,13 +960,13 @@
   // ---- ideas: today's verse in combinations that work well; tap to use one
   const IDEAS = [
     { l: "elegant", t: "haze", cal: ["month"], name: "Month calendar" },
-    { l: "bold", t: "aurora", cal: ["weekcal"], name: "Week calendar" },
+    { l: "bold", t: "stars", cal: ["weekcal"], name: "Week calendar" },
     { l: "classic", t: "dark", cal: ["dots"], name: "Year in dots" },
     { l: "elegant", t: "night", cal: ["season", "countdown"], season: true, name: "Church season" },
     { l: "statement", t: "sepia", cal: ["reading"], name: "Bible in a year" },
-    { l: "orbit", t: "haze", cal: [], week: true, name: "Verse of the week" },
-    { l: "framed", t: "marble" }, { l: "orbit", t: "aurora" }, { l: "elegant", t: "alpine" },
-    { l: "sideways", t: "dark" }, { l: "lettered", t: "ocean" }, { l: "bold", t: "dawn" },
+    { l: "orbit", t: "ridges", cal: [], week: true, name: "Verse of the week" },
+    { l: "framed", t: "lake" }, { l: "orbit", t: "pines" }, { l: "elegant", t: "peaks" },
+    { l: "sideways", t: "dark" }, { l: "lettered", t: "dunes" }, { l: "bold", t: "woods" },
   ];
   for (const idea of IDEAS) {
     const opts = { layout: idea.l, theme: idea.t, cal: idea.cal || [], week: !!idea.week, season: !!idea.season };
@@ -931,6 +991,7 @@
   // ---- saved wallpapers
   function settingsNow() {
     const o = Object.fromEntries(new URL(link()).searchParams);
+    if (otherDevice()) [o.w, o.h] = phoneSize.split("x");
     if ($("night-on").checked) o.night = "1";
     return o;
   }
@@ -943,7 +1004,7 @@
     layout = st.layout || "classic";
     const size = `${st.w}x${st.h}`, opts = [...$("model").options];
     const pick = opts.find(o => o.value === size && (o.dataset.os === "android") === !!st.top) || opts.find(o => o.value === size);
-    if (pick) pick.selected = true;
+    if (pick) { pick.selected = true; phoneSize = pick.value; }
     if (st.tz) { if (![...$("tz").options].some(o => o.value === st.tz)) $("tz").add(new Option(st.tz, st.tz)); $("tz").value = st.tz; }
     if (st.version) { pendingVersion = st.version; if ([...$("version").options].some(o => o.value === st.version)) $("version").value = st.version; }
     $("widgets-on").checked = st.widgets === "1";
@@ -1068,6 +1129,16 @@
     li.scrollIntoView({ block: "start", behavior: smooth() });
   };
 
+  // The Mac Shortcut: download today's picture under a new name (macOS won't reload a file it already
+  // shows), set it on every desktop, and tidy up the old ones.
+  const macScript = (l) => [
+    'mkdir -p ~/Pictures/Lamp',
+    'f=~/Pictures/Lamp/lamp-$(date +%Y%m%d%H%M%S).png',
+    `curl -fsSL "${l}" -o "$f" || exit 1`,
+    `osascript -e "tell application \\"System Events\\" to tell every desktop to set picture to POSIX file \\"$f\\""`,
+    'find ~/Pictures/Lamp -name "lamp-*.png" ! -path "$f" -delete',
+  ].join("\n");
+
   function renderSetup() {
     const p = getProgress();
     const finished = allDone() && !isAndroid();
@@ -1075,7 +1146,8 @@
     $("update-view").hidden = !upd;
     $("set-view").hidden = !finished || upd;
     $("setup-flow").hidden = finished || upd;
-    $("setup-heading").textContent = upd ? "Update Lamp" : finished ? "You're set" : "Put it on your phone";
+    const where = { ipad: "iPad", mac: "Mac" }[device()] || "phone";
+    $("setup-heading").textContent = upd ? "Update Lamp" : finished ? "You're set" : `Put it on your ${where}`;
     $("forget").hidden = !wid;
     const current = STEPS.find(s => !p[s] && !skip(s, p));
     document.querySelectorAll("#checklist > li").forEach(li => {
@@ -1084,11 +1156,19 @@
     });
     const n = STEPS.filter(s => p[s] || skip(s, p)).length;
     $("progress").textContent = n ? `Step ${Math.min(n + 1, 4)} of 4` : "Four steps, about three minutes";
-    $("setup-ios").hidden = isAndroid() || !SHORTCUT_URL;
+    const mac = device() === "mac";
+    $("setup-ios").hidden = isAndroid() || mac || !SHORTCUT_URL;
     $("setup-android").hidden = !isAndroid();
-    // on a computer: QR first, phone steps folded away
-    $("qr-card").hidden = onPhone;
-    $("phone-steps-summary").hidden = onPhone;
+    $("setup-mac").hidden = !mac;
+    // on a computer: QR first, phone steps folded away (a Mac is set up right here)
+    $("qr-card").hidden = onPhone || mac;
+    $("phone-steps-summary").hidden = onPhone || mac;
+    if (mac) {
+      $("phone-steps").open = true;
+      const l = wid ? myLink() : $("url").value;
+      $("mac-script").value = macScript(l);
+      $("mac-save").href = $("url").value;
+    }
     // by hand
     $("my-link-row").hidden = !(personalOn && wid);
     $("save-new").hidden = !(personalOn && !wid);
@@ -1182,11 +1262,19 @@
   // ---- pick the phone model from the screen size (always, on a phone: it knows best)
   function detectModel() {
     const ua = navigator.userAgent, ios = /iPhone/.test(ua), android = /Android/i.test(ua);
+    const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    if (ipad) {  // the iPad option whose square matches this screen's longer side
+      const side = Math.round(Math.max(screen.width, screen.height) * (devicePixelRatio || 1));
+      const pick = [...$("model").options].filter(o => o.dataset.os === "ipad")
+        .sort((a, b) => Math.abs(parseInt(a.value) - side) - Math.abs(parseInt(b.value) - side))[0];
+      if (pick) { pick.selected = true; detected = true; }
+      return;
+    }
     if (!ios && !android) return;
     const dpr = devicePixelRatio || 1;
     const a = Math.round(screen.width * dpr), b = Math.round(screen.height * dpr);
     const [w, h] = [Math.min(a, b), Math.max(a, b)];
-    const opts = [...$("model").options].filter(o => (o.dataset.os === "android") === android);
+    const opts = [...$("model").options].filter(o => (o.dataset.os || "iphone") === (android ? "android" : "iphone"));
     let pick = opts.find(o => { const [ow, oh] = o.value.split("x").map(Number); return Math.abs(ow - w) <= 4 && Math.abs(oh - h) <= 8; });
     if (!pick && android) pick = opts.find(o => o.textContent.startsWith("Other"));
     if (pick) { pick.selected = true; detected = true; }

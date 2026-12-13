@@ -40,10 +40,10 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 ## URL options
 | param | default | notes |
 |---|---|---|
-| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic), `statement` (huge left-aligned serif, reference curved around it), `sideways` (key phrase running up the left edge), `lettered` (key phrase in slanted brush script with a swash), `orbit` (key phrase inside a tilted ring with sparkles), `keyword` (verse small, one word huge beneath), `random` (a different one each day) |
+| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic), `statement` (huge left-aligned serif, reference curved around it), `sideways` (key phrase running up the left edge), `lettered` (key phrase in slanted brush script with a swash), `orbit` (key phrase inside a tilted ring with sparkles), `keyword` (verse small, one word huge beneath), `quiet` (small, left-aligned, low), `editorial` (reference over a short rule, verse in a larger left-aligned serif), `collage` (every line a different size and typeface, small linking words turned sideways, key phrase huge), `random` (a different one each day, never the same two days running) |
 | `font` | serif (Lora) | `sans` (Montserrat) or `italic` (Playfair Display Italic) |
 | `textsize` | normal | `small` or `large` (large grows the verse only as far as it still fits) |
-| `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`. Seasonal: `advent` (a candle is lit each Sunday), `christmas`, `lent`, `easter`. Photos: every image in `backgrounds/` becomes a style named after its file (e.g. `haze`); drop in more to add styles. `random`: a different style each day |
+| `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`. Seasonal: `advent` (a candle is lit each Sunday), `christmas`, `lent`, `easter`. Photos (the styles the site offers): every image in `backgrounds/` becomes a style named after its file (e.g. `ridges`, `curve`); drop in more to add styles, and credit them in `backgrounds/CREDITS.md`. The drawn art styles still work for old links but the site no longer offers them. `random`: plain and photo styles in a shuffled order, one a day, never the same two days running. The accent color (key phrases in Framed, Sideways, Orbit, Collage…) comes from the photo's own colors; plain styles rotate through five accents by day |
 | `widgets` | | `1` if you use Lock Screen widgets: moves the verse below them |
 | `bg`, `fg`, `accent` | | custom background (plain styles), text and highlight colors, 6-digit hex without `#` |
 | `season` | | `1`: use the church season's style during Advent, Christmas, Lent and Easter |
@@ -123,6 +123,7 @@ as before.
 | `POST /save` | `{"id": optional, "settings": {...}}` → `{"id", "link", "edit"}`. Only known options with valid values are kept; 40 saves a minute per IP |
 | `/w/<id>` | the Lock Screen image (a redirect to the shared, CDN-cached `/verse.png` for those settings). With night on, the dimmed version after 4 pm |
 | `/w/<id>/home` | the matching Home Screen image (the same background, softened, no text) |
+| `/w/<id>/<W>x<H>` | the same look at another size, for an iPad (`2752x2752`: square, so it fits when the iPad turns) or a Mac (`3024x1964`); `/w/<id>/<W>x<H>/home` too. Wide and square pictures set the verse in a phone-shaped column in the middle |
 | `/w/<id>.json` | the saved settings and links (the page uses this to edit) |
 | `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
@@ -201,6 +202,14 @@ visitor's own style. Tap one to see it full size, step through days, save it (th
 
 Android has no Shortcuts app; the landing page shows steps for MacroDroid (an HTTP Request saved to a
 file, then Set Wallpaper) when an Android phone is picked. Tasker works the same way.
+
+### iPad and Mac
+
+Pick an iPad or Mac under **Device** on the site. The saved wallpaper keeps the phone's size; the iPad or Mac
+gets the same look at its own size from `/w/<id>/<W>x<H>`. An iPad uses the same Shortcut and checklist as an
+iPhone. A Mac uses a Shortcut with one **Run Shell Script** action (the site writes it, with the link filled
+in) that downloads the picture under a new name, sets it on every desktop with System Events, and deletes the
+old ones; a **Time of Day** automation runs it each morning (macOS Tahoe or later).
 
 ### Morning warm-up
 

@@ -64,10 +64,13 @@ class Dev(SimpleHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         parts = u.path.split("/")
         if len(parts) >= 3 and parts[1] == "w":  # same rewrites as vercel.json
-            wid, what = parts[2], (parts[3] if len(parts) > 3 else "")
+            wid, rest, size = parts[2], parts[3:], ""
+            if rest and rest[0] != "home":  # /w/<id>/<WxH>[/home]: sized for another device
+                size, rest = rest[0], rest[1:]
+            what = rest[0] if rest else ""
             if wid.endswith(".json"):
                 wid, what = wid[:-5], "json"
-            self.path = "/api/wallpaper?" + urllib.parse.urlencode({"wid": wid, "what": what})
+            self.path = "/api/wallpaper?" + urllib.parse.urlencode({"wid": wid, "what": what, "size": size})
             return wallpaper.handler.do_GET(self)
         if u.path == "/update":  # same rewrite as vercel.json: the landing page, opened at the update steps
             self.path = "/index.html"
