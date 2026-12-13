@@ -1961,18 +1961,18 @@ def _num(v, default, lo, hi, cast=int):
 
 
 # Used only when YouVersion can't be reached (e.g. rate limited), so a wallpaper never fails.
-# King James Version, public domain. The image is cached for minutes, not the day, so the real
-# verse replaces it soon.
+# New International Version, quoted within Biblica's free-use allowance (the page shows the NIV
+# copyright notice). The image is cached for minutes, not the day, so the real verse replaces it soon.
 FALLBACK_VERSES = [
-    ("Thy word is a lamp unto my feet, and a light unto my path.", "Psalm 119:105"),
+    ("Your word is a lamp for my feet, a light on my path.", "Psalm 119:105"),
     ("Be still, and know that I am God.", "Psalm 46:10"),
-    ("Come unto me, all ye that labour and are heavy laden, and I will give you rest.", "Matthew 11:28"),
-    ("Trust in the LORD with all thine heart; and lean not unto thine own understanding.", "Proverbs 3:5"),
-    ("It is of the LORD's mercies that we are not consumed, because his compassions fail not. "
-     "They are new every morning: great is thy faithfulness.", "Lamentations 3:22-23"),
-    ("Peace I leave with you, my peace I give unto you: not as the world giveth, give I unto you. "
-     "Let not your heart be troubled, neither let it be afraid.", "John 14:27"),
-    ("This is the day which the LORD hath made; we will rejoice and be glad in it.", "Psalm 118:24"),
+    ("Come to me, all you who are weary and burdened, and I will give you rest.", "Matthew 11:28"),
+    ("Trust in the LORD with all your heart and lean not on your own understanding.", "Proverbs 3:5"),
+    ("Because of the LORD's great love we are not consumed, for his compassions never fail. "
+     "They are new every morning; great is your faithfulness.", "Lamentations 3:22-23"),
+    ("Peace I leave with you; my peace I give you. I do not give to you as the world gives. "
+     "Do not let your hearts be troubled and do not be afraid.", "John 14:27"),
+    ("The LORD has done it this very day; let us rejoice today and be glad.", "Psalm 118:24"),
 ]
 
 RANDOM_THEMES = ["dark", "night", "sepia", "dawn", "alpine", "starlight", "ocean", "aurora", "linen", "marble"]

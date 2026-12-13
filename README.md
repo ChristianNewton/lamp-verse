@@ -32,7 +32,7 @@ YouVersion is asked for each day's verse **once** (per translation, per Vercel r
 3. **In memory:** a warm instance also keeps what it has already looked up.
 
 If YouVersion rate-limits Lamp (HTTP 429), it stops calling for the time YouVersion asks (two minutes by
-default) and draws a public-domain KJV verse instead, cached for only five minutes. `/status.json` shows
+default) and draws a well-known NIV verse instead (within Biblica's free-use allowance), cached for only five minutes. `/status.json` shows
 `rate_limited` while that's happening. `/verse.json` only answers for dates within about a month and for
 offered translations, and errors are never cached. Locally there's no CDN, so the dev server calls
 YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN path).
