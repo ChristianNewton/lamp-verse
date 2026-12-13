@@ -120,7 +120,7 @@ as before.
 |---|---|
 | `POST /save` | `{"id": optional, "settings": {...}}` → `{"id", "link", "edit"}`. Only known options with valid values are kept; 40 saves a minute per IP |
 | `/w/<id>` | the Lock Screen image (a redirect to the shared, CDN-cached `/verse.png` for those settings). With night on, the dimmed version after 4 pm |
-| `/w/<id>/home` | the Home Screen image, or an empty `204` when that's off |
+| `/w/<id>/home` | the matching Home Screen image (the same background, softened, no text) |
 | `/w/<id>.json` | the saved settings and links (the page uses this to edit) |
 | `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
@@ -152,8 +152,7 @@ its first run the Shortcut picks the link up from the clipboard and keeps it.
    and tap Add Lamp to my iPhone" and **Stop This Shortcut**.
 3. **Get Contents of URL** `Link` → **Set Wallpaper Photo**: Lock Screen, with **Show Preview** and
    **Crop to Subject** off.
-4. **Text** `Link/home` → **Get Contents of URL** → **If** Contents of URL **has any value** →
-   **Set Wallpaper Photo**: Home Screen (same switches off).
+4. **Text** `Link/home` → **Get Contents of URL** → **Set Wallpaper Photo**: Home Screen (same switches off).
 
 The clipboard is read only on the very first run, so there's no "Allow paste?" prompt in the morning.
 Personal links never change, so the saved file never needs updating.

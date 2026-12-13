@@ -236,8 +236,7 @@
             <input type="text" id="my-link" readonly aria-label="Your personal wallpaper link">
             <button class="copy" data-copy="my-link">Copy</button>
           </div>
-          <label class="toggle"><input type="checkbox" id="home-on">
-            <span>Set my Home Screen too <small>(the same background, softened, no text)</small></span></label>
+          <p class="note">Your Home Screen gets the same background, softened, with no text, so apps stay easy to see.</p>
           <p class="note">On another device? Open <a id="edit-link" href="#" style="color:var(--fg)">your edit link</a> there.
             <button class="more-btn" id="forget" style="padding:0;margin-left:6px">Start a new wallpaper</button></p>
         </div>
@@ -531,7 +530,6 @@
   for (const c of ["fg", "accent", "bg"]) $(c).oninput = () => { colors[c] = true; update(); };
   $("colors-on").onchange = update;
   $("night-on").onchange = update;
-  $("home-on").onchange = update;
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   $("note").oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
   // share a story-sized image of today's verse: the share sheet where supported, otherwise open it
@@ -598,7 +596,6 @@
 
   function settingsNow() {
     const o = Object.fromEntries(new URL(link()).searchParams);
-    if ($("home-on").checked) o.home = "1";
     if ($("night-on").checked) o.night = "1";
     return o;
   }
@@ -625,7 +622,6 @@
     let anyColor = false;
     for (const c of ["fg", "accent", "bg"]) { colors[c] = !!st[c]; if (st[c]) { $(c).value = "#" + st[c]; anyColor = true; } }
     $("colors-on").checked = anyColor;
-    $("home-on").checked = st.home === "1";
     $("night-on").checked = st.night === "1";
     if (st.version || st.period || st.season || st.plan || st.verses || st.cal || st.note || st.night || anyColor) $("more").open = true;
   }

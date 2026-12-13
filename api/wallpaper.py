@@ -2271,9 +2271,8 @@ def links_for(settings, base, date_param=""):
     if date_param:
         p.append(("date", date_param))
     lock = f"{base}/verse.png?" + urllib.parse.urlencode(p)
-    out = {"lock": lock, "home": "", "night": ""}
-    if settings.get("home") == "1":
-        out["home"] = lock + "&screen=home"
+    # the Home Screen always gets the matching softened background (the Shortcut always sets it)
+    out = {"lock": lock, "home": lock + "&screen=home", "night": ""}
     if settings.get("night") == "1":
         out["night"] = lock + "&mode=night"
     return out
@@ -2298,7 +2297,7 @@ def personal(wid, what, base):
         return {"id": wid, "settings": settings, "lock": lock, "home": links["home"],
                 "night": links["night"], "link": f"{base}/w/{wid}", "edit": f"{base}/?edit={wid}"}
     if what == "home":
-        return links["home"]  # "" when the Home Screen is off
+        return links["home"]
     return links["night"] if links["night"] and _is_evening(settings) else links["lock"]
 
 
@@ -2575,8 +2574,6 @@ class handler(BaseHTTPRequestHandler):
                                       "text/plain")
                 if what == "json":
                     return self._send(200, json.dumps(out).encode(), cache="public, max-age=0, s-maxage=30")
-                if not out:  # Home Screen is off: nothing, so the Shortcut skips that step
-                    return self._send(204, cache="public, max-age=0, s-maxage=30")
                 # send the phone on to the shared, CDN-cached image for these settings
                 return self._send(302, extra=[("Location", out)], cache="public, max-age=0, s-maxage=30")
             if "qr" in qs:  # /qr.png?u=<a link on this site> -> a QR code, for desktop visitors
