@@ -147,14 +147,15 @@ iPhone** (opens your Shortcut to add it), then **Run Lamp now**, which opens
 `shortcuts://run-shortcut?name=Lamp&input=text&text=<their /w/ link>`. On that first run the Shortcut
 gets the link as its input and keeps it. Nothing is copied or pasted.
 
-1. **Get File from Folder** (called **Get File** on older iOS) → folder **Shortcuts** in iCloud Drive, path `lamp-link.txt`, with **Error If Not Found** off.
-2. **If** File **has any value**: **Set Variable** `Link` to File.
-   **Otherwise:** **If** **Shortcut Input** **begins with** `http`: **Save File** (Shortcut Input)
-   to `lamp-link.txt` with **Ask Where to Save** off and **Overwrite If File Exists** on, then
-   **Set Variable** `Link` to Shortcut Input. **Otherwise**, **Show Alert** "Open
-   lamp.christiannewton.com and tap Run Lamp now" and **Stop This Shortcut**.
+1. **Get File from Folder** (called **Get File** on older iOS) → folder **Shortcuts** in iCloud Drive, path `lamp-link.txt` (no slash, no folder name), with **Error If Not Found** off. Then **Get URLs from Input** (File).
+2. **If** URLs **has any value**: **Set Variable** `Link` to URLs.
+   **Otherwise:** **Text** (Shortcut Input) → **Get URLs from Input** (Text) → **If** URLs **has any value**:
+   **Save File** (Text) to **Shortcuts**, subpath `lamp-link.txt`, with **Ask Where to Save** off and
+   **Overwrite If File Exists** on, then **Set Variable** `Link` to URLs. **Otherwise**, **Show Alert**
+   "Open lamp.christiannewton.com and tap Run Lamp now" and **Stop This Shortcut**.
    (Using Shortcut Input adds **Receive Any input from Nowhere** at the top; set **If there's no
-   input** to **Continue**.)
+   input** to **Continue**.) Reading URLs out of the file, not the file itself, means an empty or
+   stray file can't reach **Get Contents of URL**.
 3. **Get Contents of URL** `Link` → **Set Wallpaper Photo**: Lock Screen, with **Show Preview** and
    **Crop to Subject** off.
 4. **Text** `Link/home` → **Get Contents of URL** → **Set Wallpaper Photo**: Home Screen (same switches off).
