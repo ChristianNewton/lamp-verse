@@ -90,7 +90,7 @@ class Dev(SimpleHTTPRequestHandler):
         elif u.path in ("/versions.json", "/themes.json", "/history.json"):
             data = (wallpaper.available_versions() if u.path == "/versions.json" else
                     wallpaper.history((wallpaper.available_versions() or [{"id": "111"}])[0]["id"]) if u.path == "/history.json" else
-                    {"photos": list(wallpaper.PHOTOS), "personal": wallpaper.storage_enabled()})
+                    {"photos": list(wallpaper.PHOTOS), "groups": wallpaper.PHOTO_GROUPS, "personal": wallpaper.storage_enabled()})
             body = json.dumps(data).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

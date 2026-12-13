@@ -6,6 +6,8 @@
 <title>Lamp · A verse for your lock screen, every morning</title>
 <meta name="description" content="A free lock screen wallpaper for iPhone and Android that updates every morning with the verse of the day.">
 <meta name="theme-color" content="#0F1220">
+<meta name="apple-mobile-web-app-title" content="Lamp">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/lora.ttf" as="font" type="font/ttf" crossorigin>
 <style>
   @font-face { font-family: "Lora"; src: url(/fonts/lora.ttf) format("truetype"); font-weight: 400 700; font-display: swap; }
@@ -115,8 +117,16 @@
   .swatch[aria-pressed=true] .name { color: var(--ink); font-weight: 600; }
   .swatch.surprise .chip { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 0; overflow: hidden; }
   .swatch.surprise .chip i { display: block; }
+  .swatch.surprise { width: auto; min-width: 64px; }
+  .swatch.surprise .name { white-space: nowrap; }  /* "Surprise me" on one line */
   .swatch:focus-visible { outline: none; }
   .swatch:focus-visible .chip { outline: 2px solid var(--wick); outline-offset: 3px; }
+  /* every style, by group: a grid that runs down the page (no sideways scrolling) */
+  #all-themes { margin-top: 8px; }
+  .style-group h3 { font: 600 13px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 20px 0 10px; }
+  .style-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 14px 8px; }
+  .style-grid .swatch { width: auto; min-width: 0; }
+  .style-grid .swatch .chip { width: 64px; height: 64px; }
 
   .pills { display: flex; flex-wrap: wrap; gap: 8px; }
   .pills button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--edge); background: none;
@@ -305,16 +315,25 @@
         <p class="sub">The preview shows today's verse and changes as you choose.</p>
 
         <div class="field">
+          <span class="label" id="device-label">For my</span>
+          <div class="pills" id="devices" role="group" aria-labelledby="device-label">
+            <button type="button" data-d="iphone">iPhone</button><button type="button" data-d="android">Android</button><button
+              type="button" data-d="ipad">iPad</button><button type="button" data-d="mac">Mac</button>
+          </div>
+        </div>
+
+        <div class="field">
           <span class="label" id="style-label">Style</span>
           <div class="rail" id="themes" role="group" aria-labelledby="style-label"></div>
           <div class="under">
-            <button class="link-btn" id="more-themes" type="button" aria-expanded="false">More styles</button>
+            <button class="link-btn" id="more-themes" type="button" aria-expanded="false" aria-controls="all-themes">All styles</button>
             <span id="photo-field" hidden>
               <label class="link-btn" for="photo-file" id="photo-label">Use my own photo</label>
               <input type="file" accept="image/*" id="photo-file" hidden>
             </span>
             <span class="help" id="photo-state" aria-live="polite"></span>
           </div>
+          <div id="all-themes" hidden></div>
         </div>
 
         <div class="field">
@@ -498,6 +517,7 @@
         <!-- after setup: the returning view -->
         <div class="set" id="set-view" hidden>
           <p>Tomorrow's verse arrives on its own each morning. Change your look above any time; there's nothing to redo on your phone.</p>
+          <p class="help home-hint" hidden></p>
           <div class="under">
             <button class="link-btn" id="redo-setup" type="button">Setting up a new phone?</button>
             <button class="link-btn" id="forget" type="button" hidden>Start a new wallpaper</button>
@@ -576,6 +596,7 @@
                       <li><span>4</span><div>Tap <b>Next</b> and pick <b>Lamp</b></div></li>
                       <li class="night-one" hidden><span>5</span><div>For the evening version, add one more: <b>Sunset</b>, <b>Run Immediately</b>, <b>Lamp</b></div></li>
                     </ol>
+                    <p class="help home-hint" hidden></p>
                     <button class="btn-2" type="button" data-done="daily">I made the automation</button>
                     <button class="link-btn" type="button" data-back>Back a step</button>
                   </div>
@@ -601,6 +622,7 @@
                 <li><h3>Test it</h3><div class="body"><p>Name the macro <b>Lamp</b>, save, and tap <b>Test macro</b>. Allow
                   the permissions it asks for. Tasker works the same way.</p></div></li>
               </ol>
+              <p class="help home-hint" hidden></p>
             </div>
             <!-- Mac -->
             <div id="setup-mac" hidden>
@@ -719,8 +741,8 @@
   };
   const THEME_NAMES = { random: "Surprise me", photo: "Your photo" };
   const PLAIN = ["dark", "light", "sepia", "night"];
-  // shown at first; everything else waits behind "More styles" / "More layouts"
-  // Photo styles come from backgrounds/ on the server. These show first; the rest wait behind "More styles".
+  // shown at first; every style is in the "All styles" grid, the other layouts wait behind "More layouts".
+  // Photo styles come from backgrounds/<group>/ on the server.
   const BASIC_THEMES = ["dark", "light", "horizon", "tree", "ridges", "curve", "dappled", "ripple", "random"];
   // Drawn styles from before the photo styles: kept working for anyone using one, never offered.
   const RETIRED = ["dawn", "alpine", "starlight", "ocean", "aurora", "linen", "marble", "advent", "christmas", "lent", "easter"];
@@ -749,6 +771,12 @@
 
   // ---- styles
   function addSwatch(name, bg) {
+    const b = makeSwatch(name, bg);
+    if (!BASIC_THEMES.includes(name)) { b.classList.add("extra"); b.hidden = true; }
+    if (RETIRED.includes(name)) b.classList.add("retired");
+    $("themes").insertBefore(b, $("themes").querySelector(".surprise"));
+  }
+  function makeSwatch(name, bg) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "swatch" + (name === "random" ? " surprise" : "");
@@ -763,19 +791,87 @@
     b.append(chip, label);
     if (name === "random") b.title = "A different style every day";
     b.onclick = () => { theme = name; update(); };
-    if (!BASIC_THEMES.includes(name)) { b.classList.add("extra"); b.hidden = true; }
-    if (RETIRED.includes(name)) b.classList.add("retired");
-    $("themes").insertBefore(b, $("themes").querySelector(".surprise"));
+    return b;
   }
   for (const [name, [bg]] of Object.entries(THEMES)) if (name !== "photo") addSwatch(name, bg);
+
+  // "All styles": every style in sections, a grid that runs down the page. Thumbnails load only once
+  // the grid is open, and only as they come near the screen.
+  const STYLE_GROUPS = [["plain", "Plain"], ["mountains", "Mountains"], ["forest", "Forest"], ["water", "Water"], ["sky", "Sky"],
+    ["night", "Night"], ["flowers", "Flowers"], ["desert", "Desert"], ["snow", "Snow"], ["abstract", "Abstract"], ["more", "More"]];
+  const lazyChips = "IntersectionObserver" in window
+    ? new IntersectionObserver((seen) => seen.forEach(e => {
+        if (e.isIntersecting) { e.target.style.background = e.target.dataset.bg; lazyChips.unobserve(e.target); }
+      }), { rootMargin: "300px 0px" })
+    : null;
+  function buildAllStyles(photos, groups) {
+    const box = $("all-themes");
+    box.textContent = "";
+    const by = { plain: PLAIN.slice() };
+    for (const name of photos) {
+      const g = STYLE_GROUPS.some(([k]) => k === groups[name]) && groups[name] !== "plain" ? groups[name] : "more";
+      (by[g] = by[g] || []).push(name);
+    }
+    let n = 0;
+    for (const [key, title] of STYLE_GROUPS) {
+      if (!by[key] || !by[key].length) continue;
+      const sec = document.createElement("section");
+      sec.className = "style-group";
+      const h = document.createElement("h3");
+      h.id = "style-group-" + key;
+      h.textContent = title;
+      const grid = document.createElement("div");
+      grid.className = "style-grid";
+      grid.setAttribute("role", "group");
+      grid.setAttribute("aria-labelledby", h.id);
+      for (const name of by[key]) {
+        if (RETIRED.includes(name)) continue;
+        const photo = !PLAIN.includes(name);
+        const b = makeSwatch(name, photo ? "" : THEMES[name][0]);
+        if (photo) {
+          const chip = b.querySelector(".chip");
+          chip.dataset.bg = `url(/verse.png?theme=${name}&screen=home&w=600&h=1300) center/cover`;
+          chip.classList.add("lazy");
+        }
+        grid.append(b);
+        n++;
+      }
+      sec.append(h, grid);
+      box.append(sec);
+    }
+    $("more-themes").dataset.count = n;
+    allStylesLabel();
+  }
+  function allStylesLabel() {
+    const open = $("more-themes").getAttribute("aria-expanded") === "true";
+    const n = $("more-themes").dataset.count;
+    $("more-themes").textContent = open ? "Hide all styles" : n ? `All styles (${n})` : "All styles";
+  }
+  function loadChips() {
+    $("all-themes").querySelectorAll(".chip.lazy").forEach(chip => {
+      chip.classList.remove("lazy");
+      if (lazyChips) lazyChips.observe(chip); else chip.style.background = chip.dataset.bg;
+    });
+  }
+  buildAllStyles([], {});
+  $("more-themes").onclick = () => {
+    const open = $("more-themes").getAttribute("aria-expanded") !== "true";
+    $("more-themes").setAttribute("aria-expanded", open);
+    $("all-themes").hidden = !open;
+    allStylesLabel();
+    if (open) loadChips();
+  };
+
   // photo styles: whatever images are in backgrounds/ on the server, shown as their own swatch
-  fetch("/themes.json").then(r => r.ok ? r.json() : { photos: [] }).then(({ photos, personal }) => {
+  fetch("/themes.json").then(r => r.ok ? r.json() : { photos: [] }).then(({ photos, groups, personal }) => {
     personalOn = !!personal;
     $("photo-field").hidden = !personalOn;
     for (const name of photos) {
       THEMES[name] = ["", "#fff"];
       addSwatch(name, `url(/verse.png?theme=${name}&screen=home&w=600&h=1300) center/cover`);
     }
+    buildAllStyles(photos, groups || {});
+    if (!$("all-themes").hidden) loadChips();
     // Surprise me: a little mosaic of real photo styles
     const pics = ["ridges", "dunes", "stars", "lake"].filter(n => photos.includes(n));
     $("themes").querySelectorAll(".surprise .chip i").forEach((i, k) => {
@@ -823,7 +919,14 @@
   // The saved wallpaper keeps the phone's size; an iPad or Mac gets the same look at its own size
   // from /w/<id>/<WxH>, so picking one here never changes what the phone shows.
   let phoneSize = "1206x2622";
-  const origin = () => (location.hostname === "localhost" ? location.origin : `https://${location.host}`);
+  let phoneOs = "iphone";    // whether that phone is an iPhone or an Android (Android pictures sit lower)
+  let phoneOpt = null;       // the exact phone option last chosen, for the device pills
+  const detectedOpt = {};    // per kind (iphone, android, ipad, mac): the option that matches this device's screen
+  // the device this page is open on, for the Home Screen hint: "ios", "android" or ""
+  const homeOs = /Android/i.test(navigator.userAgent) ? "android"
+    : /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "ios" : "";
+  const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  const origin =() => (location.hostname === "localhost" ? location.origin : `https://${location.host}`);
   const myLink = () => `${origin()}/w/${wid}` + (otherDevice() ? `/${$("model").value}` : "");
   // runs the Lamp Shortcut, handing it the link (it keeps it from the first run on)
   const runUrl = (l) => `shortcuts://run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`;
@@ -887,8 +990,9 @@
 
   function modelHint() {
     const o = $("model").selectedOptions[0];
-    $("model-hint").textContent = detected
-      ? (o.textContent.startsWith("Other") ? "Sized for most Android phones" : "Sized for this phone")
+    const kind = { ipad: "iPad", mac: "Mac" }[device()] || "phone";
+    $("model-hint").textContent = o.value === "1080x2400" && device() === "android" ? "Sized for most Android phones"
+      : detected ? `Sized for this ${kind}`
       : `Sized for ${o.textContent.split(" / ")[0]}`;
   }
 
@@ -897,8 +1001,11 @@
     document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed", b.dataset.l === layout));
     document.querySelectorAll("#versions button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === $("version").value));
     document.querySelectorAll("#places button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === place));
+    document.querySelectorAll("#devices button").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === device()));
     $("place-field").hidden = device() !== "mac";
-    document.querySelectorAll(".extra[aria-pressed=true]").forEach(b => (b.hidden = false));  // keep the chosen one visible
+    // the top row: the favourites, plus the chosen style when it isn't one of them
+    $("themes").querySelectorAll(".swatch.extra").forEach(b => (b.hidden = b.dataset.theme !== theme));
+    document.querySelectorAll("#layouts .extra[aria-pressed=true]").forEach(b => (b.hidden = false));  // keep the chosen one visible
     const url = link();
     $("url").value = url;
     $("home-url").value = link({ screen: "home" });
@@ -928,7 +1035,22 @@
   }
 
   document.querySelectorAll("#places button").forEach(b => (b.onclick = () => { place = b.dataset.p; update(); }));
-  $("model").onchange = () => { detected = false; if (!otherDevice()) phoneSize = $("model").value; update(); };
+  function modelChanged(det = false) {
+    detected = det;
+    if (!otherDevice()) { phoneSize = $("model").value; phoneOs = device(); phoneOpt = $("model").selectedOptions[0]; }
+    update();
+  }
+  $("model").onchange = () => modelChanged();
+  // the device pills: the most likely model of that kind; the exact one is in More options
+  const kindOpts = (k) => [...$("model").options].filter(o => (o.dataset.os || "iphone") === k);
+  document.querySelectorAll("#devices button").forEach(b => (b.onclick = () => {
+    const k = b.dataset.d, opts = kindOpts(k);
+    if (k === device()) return;
+    const pick = (phoneOs === k && (phoneOpt && phoneOpt.value === phoneSize ? phoneOpt : opts.find(o => o.value === phoneSize))) || detectedOpt[k]
+      || { android: opts.find(o => o.value === "1080x2400"), mac: opts.find(o => o.value === "3024x1964") }[k] || opts[0];
+    pick.selected = true;
+    modelChanged(pick === detectedOpt[k]);
+  }));
   for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize"]) $(id).onchange = update;
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   let typing;
@@ -936,7 +1058,7 @@
   for (const c of ["fg", "accent", "bg"]) $(c).oninput = () => { colors[c] = true; update(); };
   $("change-model").onclick = () => { $("more").open = true; $("model").scrollIntoView({ block: "center", behavior: smooth() }); $("model").focus({ preventScroll: true }); };
 
-  for (const [btn, box, label] of [["more-themes", "themes", "More styles"], ["more-layouts", "layouts", "More layouts"]]) {
+  for (const [btn, box, label] of [["more-layouts", "layouts", "More layouts"]]) {
     $(btn).onclick = () => {
       const open = $(btn).getAttribute("aria-expanded") !== "true";
       $(btn).setAttribute("aria-expanded", open);
@@ -1004,7 +1126,10 @@
   // ---- saved wallpapers
   function settingsNow() {
     const o = Object.fromEntries(new URL(link()).searchParams);
-    if (otherDevice()) [o.w, o.h] = phoneSize.split("x");
+    if (otherDevice()) {
+      [o.w, o.h] = phoneSize.split("x");
+      if (phoneOs === "android" && !o.widgets) o.top = "0.36";  // as link() does for an Android phone
+    }
     if ($("night-on").checked) o.night = "1";
     return o;
   }
@@ -1017,7 +1142,7 @@
     layout = st.layout || "classic";
     const size = `${st.w}x${st.h}`, opts = [...$("model").options];
     const pick = opts.find(o => o.value === size && (o.dataset.os === "android") === !!st.top) || opts.find(o => o.value === size);
-    if (pick) { pick.selected = true; phoneSize = pick.value; }
+    if (pick) { pick.selected = true; phoneSize = pick.value; phoneOs = pick.dataset.os || "iphone"; phoneOpt = pick; }
     if (st.tz) { if (![...$("tz").options].some(o => o.value === st.tz)) $("tz").add(new Option(st.tz, st.tz)); $("tz").value = st.tz; }
     if (st.version) { pendingVersion = st.version; if ([...$("version").options].some(o => o.value === st.version)) $("version").value = st.version; }
     $("widgets-on").checked = st.widgets === "1";
@@ -1190,6 +1315,23 @@
     $("plain-links").hidden = personalOn;
     if (wid) { $("my-link").value = myLink(); $("edit-link").href = `/?edit=${wid}`; }
     if (SHORTCUT_URL) $("run-lamp").href = runUrl(wid ? myLink() : $("url").value);
+    homeHint(!upd && (finished || current === "daily" || isAndroid()));
+  }
+
+  // A Shortcut can't tell a tap from the morning automation, so it can't open this page. Instead: a Home
+  // Screen icon for this page. iOS saves the address bar's URL (no manifest), and a Home Screen web app has
+  // its own storage, so while the hint shows, the address carries ?edit=<id> and the icon opens this wallpaper.
+  function homeHint(shown) {
+    shown = shown && !!homeOs && !standalone;
+    document.querySelectorAll(".home-hint").forEach(p => {
+      p.hidden = !shown;
+      p.innerHTML = homeOs === "android"
+        ? "Add Lamp to your Home screen to change your look any time: in Chrome tap the menu <b>⋮</b> → <b>Add to Home screen</b>."
+        : "Add Lamp to your Home Screen to change your look any time: in Safari tap <b>Share</b> → <b>Add to Home Screen</b>.";
+    });
+    if (location.pathname !== "/" || !(location.search === "" || location.search.startsWith("?edit="))) return;
+    const want = shown && ready && wid ? `?edit=${encodeURIComponent(wid)}` : "";
+    if (location.search !== want) history.replaceState(null, "", "/" + want + location.hash);
   }
   if (!onPhone) $("phone-steps").open = false;
   $("redo-setup").onclick = () => { setProgress({}); renderSetup(); $("setup").scrollIntoView({ behavior: smooth() }); };
@@ -1282,7 +1424,22 @@
       const side = Math.round(Math.max(screen.width, screen.height) * (devicePixelRatio || 1));
       const pick = [...$("model").options].filter(o => o.dataset.os === "ipad")
         .sort((a, b) => Math.abs(parseInt(a.value) - side) - Math.abs(parseInt(b.value) - side))[0];
-      if (pick) { pick.selected = true; detected = true; }
+      if (pick) { pick.selected = true; detected = true; detectedOpt.ipad = pick; }
+      return;
+    }
+    if (/Macintosh/.test(ua)) {  // a Mac: the MacBook whose screen this is, by its size in points
+      // [points wide, high, option]: the default scaling and the "More space" one (and the older 13″ Air's)
+      const MACS = [[1470, 956, "2560x1664"], [1440, 900, "2560x1664"], [1680, 1050, "2560x1664"],
+                    [1512, 982, "3024x1964"], [1800, 1169, "3024x1964"], [1710, 1107, "2880x1864"], [1920, 1243, "2880x1864"],
+                    [1728, 1117, "3456x2234"], [2056, 1329, "3456x2234"]];
+      const sw = Math.max(screen.width, screen.height), sh = Math.min(screen.width, screen.height);
+      // anything else (a 16:9 display, a 1920×1200 monitor) gets the big-screen picture
+      const near = MACS.map(([pw, ph, v]) => [Math.abs(pw - sw) + Math.abs(ph - sh), v, Math.abs(pw - sw) <= 40 && Math.abs(ph - sh) <= 30])
+        .filter(m => m[2]).sort((a, b) => a[0] - b[0])[0];
+      const opts = kindOpts("mac");
+      const pick = opts.find(o => o.value === (near ? near[1] : "3456x1944"));
+      // the saved wallpaper keeps the phone's size (settingsNow), so this never changes the phone's picture
+      if (pick) { pick.selected = true; detected = true; detectedOpt.mac = pick; }
       return;
     }
     if (!ios && !android) return;
@@ -1292,7 +1449,10 @@
     const opts = [...$("model").options].filter(o => (o.dataset.os || "iphone") === (android ? "android" : "iphone"));
     let pick = opts.find(o => { const [ow, oh] = o.value.split("x").map(Number); return Math.abs(ow - w) <= 4 && Math.abs(oh - h) <= 8; });
     if (!pick && android) pick = opts.find(o => o.textContent.startsWith("Other"));
-    if (pick) { pick.selected = true; detected = true; }
+    if (pick) {
+      pick.selected = true; detected = true; detectedOpt[android ? "android" : "iphone"] = pick;
+      phoneSize = pick.value; phoneOs = android ? "android" : "iphone"; phoneOpt = pick;
+    }
   }
 
   // ---- the small preview that follows you down the page on a phone
@@ -1306,6 +1466,8 @@
   (async () => {
     const q = new URLSearchParams(location.search);
     if (q.get("edit")) { wid = q.get("edit"); localStorage.setItem("lampId", wid); }
+    // opened from the Home Screen icon (its own storage): that phone is already set up
+    if (q.get("edit") && standalone && !Object.keys(getProgress()).length) setProgress(Object.fromEntries(STEPS.map(s => [s, 1])));
     if (q.get("edit") || q.get("theme")) history.replaceState(null, "", location.pathname);
     let loaded = false;
     if (wid) {

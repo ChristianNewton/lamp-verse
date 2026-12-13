@@ -749,10 +749,25 @@ ART.update(SEASONAL)
 
 BG_DIR = os.path.join(HERE, "..", "backgrounds")
 PHOTOS = {}  # style name -> file. Every image dropped in backgrounds/ becomes a style named after it.
-for _f in sorted(os.listdir(BG_DIR)) if os.path.isdir(BG_DIR) else []:
-    _name, _ext = os.path.splitext(_f)
-    if _ext.lower() in (".jpg", ".jpeg", ".png", ".webp") and re.match(r"^[a-z0-9-]+$", _name) and _name not in ART:
-        PHOTOS[_name] = os.path.join(BG_DIR, _f)
+PHOTO_GROUPS = {}  # style name -> group: the subfolder it sits in (backgrounds/<group>/<name>.jpg), "more" at the top
+
+
+def _add_photos(folder, group):
+    for f in sorted(os.listdir(folder)):
+        name, ext = os.path.splitext(f)
+        if ext.lower() not in (".jpg", ".jpeg", ".png", ".webp") or not re.match(r"^[a-z0-9-]+$", name):
+            continue
+        if name in ART or name in PHOTOS:  # names must stay unique across folders; the first one wins
+            continue
+        PHOTOS[name] = os.path.join(folder, f)
+        PHOTO_GROUPS[name] = group
+
+
+if os.path.isdir(BG_DIR):
+    _add_photos(BG_DIR, "more")
+    for _g in sorted(os.listdir(BG_DIR)):
+        if re.match(r"^[a-z0-9-]+$", _g) and os.path.isdir(os.path.join(BG_DIR, _g)):
+            _add_photos(os.path.join(BG_DIR, _g), _g)
 
 
 def _art_photo(path, w, h, rng, center=False):
@@ -2976,7 +2991,7 @@ class handler(BaseHTTPRequestHandler):
                     data = history(v if v in ids else (ids[0] if ids else VERSIONS[0]))
                     cache = "public, max-age=600, s-maxage=21600" if data else "no-store"
                 elif "themes" in qs:  # /themes.json -> photo styles, for the landing page swatches
-                    data, cache = {"photos": list(PHOTOS), "personal": storage_enabled()}, "public, max-age=3600, s-maxage=3600"
+                    data, cache = {"photos": list(PHOTOS), "groups": PHOTO_GROUPS, "personal": storage_enabled()}, "public, max-age=3600, s-maxage=3600"
                 elif "status" in qs:  # /status.json -> setup check, never cached
                     data, cache = status(full="full" in qs), "no-store"
                 else:  # /versions.json -> list for the landing page picker
