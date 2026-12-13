@@ -147,15 +147,17 @@ iPhone** (opens your Shortcut to add it), then **Run Lamp now**, which opens
 `shortcuts://run-shortcut?name=Lamp&input=text&text=<their /w/ link>`. On that first run the Shortcut
 gets the link as its input and keeps it. Nothing is copied or pasted.
 
-1. **Get File from Folder** (called **Get File** on older iOS) → folder **Shortcuts** in iCloud Drive, path `lamp-link.txt` (no slash, no folder name), with **Error If Not Found** off. Then **Get URLs from Input** (File).
-2. **If** URLs **has any value**: **Set Variable** `Link` to URLs.
-   **Otherwise:** **Text** (Shortcut Input) → **Get URLs from Input** (Text) → **If** URLs **has any value**:
-   **Save File** (Text) to **Shortcuts**, subpath `lamp-link.txt`, with **Ask Where to Save** off and
-   **Overwrite If File Exists** on, then **Set Variable** `Link` to URLs. **Otherwise**, **Show Alert**
-   "Open lamp.christiannewton.com and tap Run Lamp now" and **Stop This Shortcut**.
-   (Using Shortcut Input adds **Receive Any input from Nowhere** at the top; set **If there's no
-   input** to **Continue**.) Reading URLs out of the file, not the file itself, means an empty or
-   stray file can't reach **Get Contents of URL**.
+1. **Text** (Shortcut Input) → **Get URLs from Input** (Text). **If** URLs **has any value**: **Save File**
+   (Text) to **Shortcuts**, subpath `lamp-link.txt`, with **Ask Where to Save** off and **Overwrite If
+   File Exists** on, then **Set Variable** `Link` to URLs. So **Run Lamp now** always updates the saved
+   link (a new wallpaper link, a new phone). Using Shortcut Input adds **Receive Any input from
+   Nowhere** at the top; set **If there's no input** to **Continue**.
+2. **Otherwise** (the morning automation, which sends nothing): **Get File from Folder** → folder
+   **Shortcuts** in iCloud Drive, path `lamp-link.txt` (no slash, no folder name), **Error If Not Found**
+   off → **Get URLs from Input** (File) → **If** URLs **has any value**: **Set Variable** `Link` to URLs.
+   **Otherwise**, **Show Alert** "Open lamp.christiannewton.com and tap Run Lamp now" and **Stop This
+   Shortcut**. Reading URLs out of the file, not the file itself, means an empty or stray file can't
+   reach **Get Contents of URL**.
 3. **Get Wallpaper** set to the **Current** wallpaper. Then **Get Contents of URL** `Link` →
    **Set Wallpaper Photo**: Lock Screen, with its **Wallpaper** field set to the **Wallpaper** variable
    from Get Wallpaper (not one picked from your own list, which doesn't exist on anyone else's phone),
@@ -165,8 +167,8 @@ gets the link as its input and keeps it. Nothing is copied or pasted.
 **Set Wallpaper Photo** only works when the current Lock Screen is a **Photos** wallpaper. On Weather,
 Emoji, Astronomy, Color, Photo Shuffle or Apple's own wallpapers iOS says "Unable to set wallpaper photo".
 The fix is a one-time new Lock Screen (hold the Lock Screen → **+** → **Photos** → a photo →
-**Set as Wallpaper Pair**). Step 2 on the page asks about this before **Run Lamp now**, with a
-**Save today's wallpaper** button so that photo is already today's Lamp image.
+**Set as Wallpaper Pair**). That's step 1 of the iPhone setup on the page, with a **Save today's
+wallpaper** button so that photo is already today's Lamp image.
 
 The morning automation runs it with no input; by then the saved file is there. Personal links never
 change, so the file never needs updating. After changing the Shortcut, share it again: the iCloud link

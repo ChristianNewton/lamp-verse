@@ -122,6 +122,7 @@
   .link-btn { min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 15px; cursor: pointer;
               text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--edge); display: inline-flex; align-items: center; }
   .link-btn:hover { color: var(--ink); text-decoration-color: var(--wick); }
+  .link-btn.inline { min-height: 0; font-size: inherit; color: var(--ink); display: inline; }
   .under { display: flex; flex-wrap: wrap; gap: 0 20px; align-items: center; }
   .under .help { margin: 0; }
 
@@ -466,6 +467,20 @@
             <div id="setup-ios">
               <p class="progress" id="progress" aria-live="polite"></p>
               <ol class="checklist" id="checklist">
+                <li data-step="wall">
+                  <h3>Make a Lamp Lock Screen</h3>
+                  <div class="body">
+                    <p>Lamp replaces the photo on your Lock Screen, so start with one showing today's verse.</p>
+                    <button class="btn" type="button" id="save-today">Save today's wallpaper</button>
+                    <ol class="taps">
+                      <li><span>1</span><div>Tap <b>Save Image</b></div></li>
+                      <li><span>2</span><div>Touch and hold your Lock Screen, then tap <b>+</b></div></li>
+                      <li><span>3</span><div>Tap <b>Photos</b> and pick the picture you just saved</div></li>
+                      <li><span>4</span><div>Tap <b>Add</b>, then <b>Set as Wallpaper Pair</b></div></li>
+                    </ol>
+                    <button class="btn-2" type="button" data-done="wall">Done</button>
+                  </div>
+                </li>
                 <li data-step="add">
                   <h3>Add the Lamp Shortcut</h3>
                   <div class="body">
@@ -476,22 +491,11 @@
                 <li data-step="run">
                   <h3>Run it once</h3>
                   <div class="body">
-                    <details class="fix" id="photo-check">
-                      <summary>First: is your Lock Screen a photo?</summary>
-                      <p>Lamp can only replace a <b>photo</b> Lock Screen. If yours is Weather, Emoji, Astronomy, Color,
-                        Photo Shuffle or one of Apple's wallpapers, make a photo one with today's verse first:</p>
-                      <ol class="taps">
-                        <li><span>1</span><div><button class="btn-2" type="button" id="save-today">Save today's wallpaper</button>
-                          <div class="tap-note">Then tap <b>Save Image</b>.</div></div></li>
-                        <li><span>2</span><div>Touch and hold your Lock Screen, then tap <b>+</b></div></li>
-                        <li><span>3</span><div>Tap <b>Photos</b> and pick the picture you just saved</div></li>
-                        <li><span>4</span><div>Tap <b>Add</b>, then <b>Set as Wallpaper Pair</b>, and come back here</div></li>
-                      </ol>
-                    </details>
                     <a class="btn" id="run-lamp" href="#">Run Lamp now</a>
                     <p>This hands Lamp your wallpaper link and runs it. Allow it to set your wallpaper when asked.
-                      Lamp changes whichever Lock Screen is showing when it runs, so keep this one selected.
-                      If iPhone says <b>Unable to set wallpaper photo</b>, do the photo step above, then run it again.</p>
+                      Lamp changes whichever Lock Screen is showing when it runs, so keep the Lamp one selected.
+                      If iPhone says <b>Unable to set wallpaper photo</b>, the Lock Screen showing isn't a photo:
+                      <button class="link-btn inline" type="button" id="redo-wall">redo step 1</button>, then run it again.</p>
                     <button class="btn-2" type="button" data-done="run">It worked</button>
                   </div>
                 </li>
@@ -600,7 +604,7 @@
 
 <script>
   // The iCloud link of the shared Lamp Shortcut (shows "Add Lamp to my iPhone").
-  const SHORTCUT_URL = "https://www.icloud.com/shortcuts/30f11fc1b2f54ece9f38478d3d2f0b58";
+  const SHORTCUT_URL = "https://www.icloud.com/shortcuts/a14828b2a0ae46a9b56c7576b226ba59";
 
   // [swatch background (CSS), clock color on the preview]. Art styles are drawn fresh each day on the server.
   const THEMES = {
@@ -990,10 +994,12 @@
   }
 
   // ---- setup: a checklist that remembers where you are, and a clear finish
-  const STEPS = ["add", "run", "daily"];
+  const STEPS = ["wall", "add", "run", "daily"];
+  // people who set up before the Lock Screen step existed count as done with it
+  const skip = (s, p) => s === "wall" && p.add;
   const getProgress = () => { try { return JSON.parse(localStorage.getItem("lampSetup") || "{}"); } catch { return {}; } };
   const setProgress = (p) => localStorage.setItem("lampSetup", JSON.stringify(p));
-  const allDone = () => STEPS.every(s => getProgress()[s]);
+  const allDone = () => { const p = getProgress(); return STEPS.every(s => p[s] || skip(s, p)); };
   function markDone(step) {
     const p = getProgress(); p[step] = 1; setProgress(p);
     renderSetup();
@@ -1001,6 +1007,12 @@
     (cur || $("setup")).scrollIntoView({ block: cur ? "center" : "start", behavior: smooth() });
   }
   document.querySelectorAll("[data-done]").forEach(b => (b.onclick = () => markDone(b.dataset.done)));
+  // back to the Lock Screen step, keeping the rest
+  $("redo-wall").onclick = () => {
+    const li = document.querySelector('#checklist li[data-step="wall"]');
+    li.classList.remove("done"); li.classList.add("current");
+    li.scrollIntoView({ block: "start", behavior: smooth() });
+  };
 
   function renderSetup() {
     const p = getProgress();
@@ -1009,13 +1021,13 @@
     $("setup-flow").hidden = finished;
     $("setup-heading").textContent = finished ? "You're set" : "Put it on your phone";
     $("forget").hidden = !wid;
-    const current = STEPS.find(s => !p[s]);
+    const current = STEPS.find(s => !p[s] && !skip(s, p));
     document.querySelectorAll("#checklist > li").forEach(li => {
-      li.classList.toggle("done", !!p[li.dataset.step]);
+      li.classList.toggle("done", !!p[li.dataset.step] || skip(li.dataset.step, p));
       li.classList.toggle("current", li.dataset.step === current);
     });
-    const n = STEPS.filter(s => p[s]).length;
-    $("progress").textContent = n ? `Step ${Math.min(n + 1, 3)} of 3` : "Three steps, about two minutes";
+    const n = STEPS.filter(s => p[s] || skip(s, p)).length;
+    $("progress").textContent = n ? `Step ${Math.min(n + 1, 4)} of 4` : "Four steps, about three minutes";
     $("setup-ios").hidden = isAndroid() || !SHORTCUT_URL;
     $("setup-android").hidden = !isAndroid();
     // on a computer: QR first, phone steps folded away
