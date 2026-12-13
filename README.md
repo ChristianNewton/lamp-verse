@@ -144,7 +144,7 @@ link into `SHORTCUT_URL` near the bottom of `public/index.html`. The page then s
 iPhone**, which saves the visitor's wallpaper, copies their `/w/<id>` link, and opens your Shortcut. On
 its first run the Shortcut picks the link up from the clipboard and keeps it.
 
-1. **Get File** → `lamp-link.txt` (iCloud Drive; this starts in its Shortcuts folder), with **Error If Not Found** off.
+1. **Get File from Folder** (called **Get File** on older iOS) → folder **Shortcuts** in iCloud Drive, path `lamp-link.txt`, with **Error If Not Found** off.
 2. **If** File **has any value**: **Set Variable** `Link` to File.
    **Otherwise:** **Get Clipboard**, then **If** Clipboard **contains** `/w/`: **Save File** (Clipboard)
    to `lamp-link.txt` with **Ask Where to Save** off and **Overwrite If File Exists** on, then
