@@ -72,6 +72,21 @@
   .mini.show { opacity: 1; transform: none; pointer-events: auto; }
   .mini img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; display: block; }
 
+  /* after a change: the phone still has the old look until Lamp runs again */
+  .banner { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 20;
+            max-width: 560px; margin: 0 auto; display: flex; gap: 12px; align-items: center; padding: 12px 12px 12px 16px;
+            border-radius: 16px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair), 0 16px 32px -8px rgba(0, 0, 0, .7);
+            animation: rise 280ms var(--ease); }
+  .banner p { margin: 0; flex: 1; font-size: 15px; line-height: 1.4; color: var(--muted); }
+  .banner p b { color: var(--ink); font-weight: 600; }
+  .banner .btn { width: auto; min-width: 0; min-height: 44px; padding: 0 16px; font-size: 16px; flex: none; }
+  .banner .x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--muted);
+               display: grid; place-items: center; cursor: pointer; }
+  .banner .x:hover { color: var(--ink); background: var(--active); }
+  body.has-banner .mini { bottom: calc(100px + env(safe-area-inset-bottom)); }
+  body.has-banner footer { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+
   /* ---- steps */
   .step { background: var(--surface); border-radius: 16px; padding: 24px 20px; margin-bottom: 24px; }
   .step h2 { font: 600 24px/1.2 var(--serif); margin: 0 0 4px; display: flex; gap: 12px; align-items: baseline; text-wrap: balance; }
@@ -180,6 +195,10 @@
   .checklist .body > * + * { margin-top: 12px; }
   .checklist p { margin: 0; color: var(--muted); }
   .checklist b { color: var(--ink); font-weight: 600; }
+  details.fix > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--ink);
+                         text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--edge); font-size: 15px; }
+  details.fix[open] > summary { margin-bottom: 8px; }
+  details.fix > p { margin-bottom: 12px; }
   .taps { list-style: none; margin: 0; padding: 0; border-radius: 12px; background: var(--raised); }
   .taps li { padding: 12px 16px; display: flex; gap: 12px; align-items: baseline; }
   .taps li + li { border-top: 1px solid var(--hair); }
@@ -457,6 +476,17 @@
                     <a class="btn" id="run-lamp" href="#">Run Lamp now</a>
                     <p>This hands Lamp your wallpaper link and runs it. Allow it to set your wallpaper when asked;
                       today's verse appears on your Lock Screen. Then come back here.</p>
+                    <details class="fix">
+                      <summary>Says “Unable to set wallpaper photo”?</summary>
+                      <p>Lamp can only replace a <b>photo</b> Lock Screen, not Weather, Emoji, Astronomy, Color,
+                        Photo Shuffle or Apple's own wallpapers. Make a photo one first:</p>
+                      <ol class="taps">
+                        <li><span>1</span><div>Touch and hold your Lock Screen, then tap <b>+</b></div></li>
+                        <li><span>2</span><div>Tap <b>Photos</b> and pick any photo</div></li>
+                        <li><span>3</span><div>Tap <b>Add</b>, then <b>Set as Wallpaper Pair</b></div></li>
+                        <li><span>4</span><div>Come back and tap <b>Run Lamp now</b> again</div></li>
+                      </ol>
+                    </details>
                     <button class="btn-2" type="button" data-done="run">It worked</button>
                   </div>
                 </li>
@@ -548,6 +578,13 @@
     </div>
   </div>
 </main>
+
+<div class="banner" id="update-banner" role="status" hidden>
+  <p id="update-text"></p>
+  <a class="btn" id="update-now" href="#">Update now</a>
+  <button class="x" id="update-close" type="button" aria-label="Dismiss">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+</div>
 
 <button class="mini" id="mini" type="button" aria-label="Back to the preview"><img id="mini-img" alt=""></button>
 
@@ -668,6 +705,8 @@
   const isAndroid = () => $("model").selectedOptions[0].dataset.os === "android";
   const origin = () => (location.hostname === "localhost" ? location.origin : `https://${location.host}`);
   const myLink = () => `${origin()}/w/${wid}`;
+  // runs the Lamp Shortcut, handing it the link (it keeps it from the first run on)
+  const runUrl = (l) => `shortcuts://run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`;
 
   function link(opts = {}) {
     const [w, h] = (opts.size || $("model").value).split("x");
@@ -864,7 +903,23 @@
     $("night-on").checked = st.night === "1";
   }
 
-  let saveTimer, lastSaved = "";
+  let saveTimer, lastSaved = "", booted = false;
+
+  // A saved change reaches the phone the next time Lamp runs (tomorrow morning). Offer to run it now.
+  function offerUpdate() {
+    const iphone = onPhone && !isAndroid();
+    if (iphone && !getProgress().add) return;  // still setting up: the checklist covers it
+    if (isAndroid()) $("update-text").innerHTML = "<b>Saved.</b> Your phone gets the new look at its next run. To see it now, run Lamp in MacroDroid.";
+    else if (iphone) $("update-text").innerHTML = "<b>Saved.</b> Your new look arrives tomorrow morning.";
+    else $("update-text").innerHTML = "<b>Saved.</b> Your phone gets the new look tomorrow morning. To see it now, tap <b>Lamp</b> in Shortcuts on your iPhone.";
+    $("update-now").hidden = !iphone || !SHORTCUT_URL;
+    $("update-now").href = runUrl(myLink());
+    $("update-banner").hidden = false;
+    document.body.classList.add("has-banner");
+  }
+  function hideUpdate() { $("update-banner").hidden = true; document.body.classList.remove("has-banner"); }
+  $("update-close").onclick = hideUpdate;
+  $("update-now").onclick = () => setTimeout(hideUpdate, 300);
   async function saveNow(create) {
     const r = await fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: create ? undefined : wid, settings: settingsNow() }) });
@@ -885,8 +940,9 @@
     if (JSON.stringify(settingsNow()) === lastSaved) return;
     saveState("Saving…", false);
     clearTimeout(saveTimer);
+    const byVisitor = booted;  // not the automatic resize when the page first opens on a phone
     saveTimer = setTimeout(() => saveNow(false)
-      .then(() => saveState("Saved"))
+      .then(() => { saveState("Saved"); if (byVisitor) offerUpdate(); })
       .catch(() => saveState("Couldn't save just now. Your next change will try again", false)), 700);
   }
   function forget() { wid = ""; localStorage.removeItem("lampId"); setProgress({}); saveState(""); update(); }
@@ -968,7 +1024,6 @@
   // Install: make sure this visitor has a link, then open the shared Shortcut to add it.
   // Run: open the Shortcut with the link as its input (shortcuts://run-shortcut). The Shortcut keeps the
   // link the first time, so nothing is pasted and later changes need nothing on the phone.
-  const runUrl = (l) => `shortcuts://run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`;
   if (SHORTCUT_URL) {
     $("shortcut").href = SHORTCUT_URL;
     $("shortcut").onclick = async (e) => {
@@ -1069,6 +1124,7 @@
     ready = !wid || loaded;  // never autosave over a wallpaper we couldn't load
     if (wid) saveState(loaded ? "Saved" : "Couldn't load your saved wallpaper. Reload to try again", loaded);
     update();
+    booted = true;  // from here on, saves come from the visitor's own changes
   })();
 
   // fake lock screen clock over the preview

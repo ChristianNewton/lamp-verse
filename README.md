@@ -160,6 +160,11 @@ gets the link as its input and keeps it. Nothing is copied or pasted.
    **Crop to Subject** off.
 4. **Text** `Link/home` → **Get Contents of URL** → **Set Wallpaper Photo**: Home Screen (same switches off).
 
+**Set Wallpaper Photo** only works when the current Lock Screen is a **Photos** wallpaper. On Weather,
+Emoji, Astronomy, Color, Photo Shuffle or Apple's own wallpapers iOS says "Unable to set wallpaper photo".
+The fix is a one-time new Lock Screen (hold the Lock Screen → **+** → **Photos** → any photo →
+**Set as Wallpaper Pair**); the page explains this under step 2.
+
 The morning automation runs it with no input; by then the saved file is there. Personal links never
 change, so the file never needs updating. After changing the Shortcut, share it again: the iCloud link
 changes, so update `SHORTCUT_URL`.
