@@ -2,60 +2,195 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lamp · Past verses</title>
-<meta name="theme-color" content="#141416">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lamp · Past wallpapers</title>
+<meta name="theme-color" content="#0F1220">
 <style>
-  :root { --bg: #141416; --card: #1c1c1f; --line: #2c2c30; --fg: #f2ede4; --muted: #9a9488; --accent: #e8b65a;
-          --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-          --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); line-height: 1.55; }
-  main { max-width: 680px; margin: 0 auto; padding: 56px 24px 64px; }
-  a { color: var(--accent); }
-  h1 { font-family: var(--serif); font-weight: 400; font-size: 44px; margin: 8px 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 36px; }
-  .day { border-top: 1px solid var(--line); padding: 22px 0; }
-  .date { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-  .text { font-family: var(--serif); font-size: 21px; margin: 8px 0 6px; }
-  .ref { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-  .ref a { margin-left: 12px; letter-spacing: 0; text-transform: none; font-size: 14px; }
+  @font-face { font-family: "Lora"; src: url(/fonts/lora.ttf) format("truetype"); font-weight: 400 700; font-display: swap; }
+  :root { --night: #0F1220; --surface: #171B2E; --raised: #20253B; --active: #262C46; --hair: #2E3450; --edge: #646A8E;
+          --ink: #F3EEE6; --muted: #A7A3B8; --wick: #F5A35C; --on-wick: #1A1206;
+          --serif: "Lora", Georgia, serif;
+          --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+          --ease: cubic-bezier(.16, 1, .3, 1); color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  ::selection { background: rgba(245, 163, 92, .35); }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 17px/1.5 var(--sans); -webkit-text-size-adjust: 100%; }
+  :focus-visible { outline: 2px solid var(--wick); outline-offset: 3px; border-radius: 6px; }
+  button { font: inherit; color: inherit; }
+  svg.i { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 64px; }
+  .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--muted); text-decoration: none; font-size: 15px; }
+  .back:hover { color: var(--ink); }
+  h1 { font: 600 36px/1.1 var(--serif); letter-spacing: -.01em; margin: 16px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 24px; max-width: 52ch; }
+  .views { display: inline-flex; padding: 4px; gap: 4px; border-radius: 12px; background: var(--surface); margin-bottom: 32px; }
+  .views button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 9px; background: none; color: var(--muted);
+                  font-size: 16px; cursor: pointer; }
+  .views button[aria-pressed=true] { background: var(--raised); color: var(--ink); font-weight: 600; }
   .empty { color: var(--muted); }
+  .btn, .btn-2 { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 20px;
+                 border-radius: 12px; border: 0; font: 600 16px var(--sans); cursor: pointer; text-decoration: none; }
+  .btn { background: var(--wick); color: var(--on-wick); }
+  .btn:hover { background: #F8B57A; }
+  .btn-2 { background: var(--raised); color: var(--ink); font-weight: 500; }
+  .btn-2:hover { background: var(--active); }
+  .icon { width: 48px; padding: 0; border-radius: 50%; }
+  button:disabled { opacity: .35; cursor: default; }
+
+  /* album */
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px 16px; }
+  .grid button { background: none; border: 0; padding: 0; color: var(--muted); font-size: 14px; cursor: pointer; text-align: left; line-height: 1.35; }
+  .grid img { width: 100%; border-radius: 14px; background: var(--surface); display: block; margin-bottom: 8px;
+              box-shadow: inset 0 0 0 1px var(--hair); outline: 1px solid rgba(255, 255, 255, .08); outline-offset: -1px; }
+  .grid button:hover img { outline: 2px solid var(--edge); outline-offset: 2px; }
+  .grid button:focus-visible { outline: none; }
+  .grid button:focus-visible img { outline: 2px solid var(--wick); outline-offset: 3px; }
+  .grid .d { color: var(--ink); font-weight: 600; font-size: 15px; }
+
+  /* list */
+  .day { border-top: 1px solid var(--hair); padding: 24px 0; max-width: 68ch; }
+  .date { font-size: 15px; font-weight: 600; color: var(--muted); }
+  .text { font: 400 21px/1.45 var(--serif); margin: 8px 0; }
+  .ref { font-size: 15px; color: var(--muted); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .ref button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer;
+                text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--edge); font-size: 15px; }
+
+  /* viewer */
+  dialog { border: 0; padding: 0; background: rgba(10, 12, 22, .97); color: var(--ink); max-width: none; max-height: none;
+           width: 100vw; height: 100dvh; }
+  dialog::backdrop { background: rgba(0, 0, 0, .7); }
+  .viewer { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+            padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+  .viewer img { max-height: 58dvh; max-width: 92vw; border-radius: 18px; box-shadow: 0 24px 48px -12px rgba(0, 0, 0, .6); }
+  .viewer .text { max-width: 34ch; text-align: center; font-size: 18px; margin: 0; text-wrap: balance; }
+  .viewer .ref { justify-content: center; }
+  .viewer .row { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .close { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; }
+  @media (min-width: 640px) { .grid { grid-template-columns: repeat(4, 1fr); } main { padding: 32px 32px 72px; } h1 { font-size: 48px; } }
+  @media (min-width: 1000px) { .grid { grid-template-columns: repeat(5, 1fr); } }
+  @media (hover: none) { .btn:hover { background: var(--wick); } .btn-2:hover { background: var(--raised); } }
 </style>
 </head>
 <body>
 <main>
-  <a href="/" id="back">← Lamp</a>
-  <h1>Past verses</h1>
-  <p class="sub">The verse of the day for the last 30 days.</p>
-  <div id="list"><p class="empty">Loading…</p></div>
+  <a href="/" id="back" class="back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Lamp</a>
+  <h1>Past wallpapers</h1>
+  <p class="sub">The last 30 days, in your style. Tap one to see it bigger or save it.</p>
+  <div class="views" role="group" aria-label="View">
+    <button id="v-album" type="button" aria-pressed="true">Album</button>
+    <button id="v-list" type="button" aria-pressed="false">List</button>
+  </div>
+  <div id="album" class="grid"><p class="empty">Loading…</p></div>
+  <div id="list" hidden></div>
 </main>
+
+<dialog id="viewer" aria-label="Wallpaper">
+  <div class="viewer">
+    <button class="btn-2 icon close" id="close" type="button" aria-label="Close">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    <img id="big" alt="">
+    <p class="text" id="big-text"></p>
+    <div class="ref" id="big-ref"></div>
+    <div class="row">
+      <button class="btn-2 icon" id="prev" type="button" aria-label="Newer">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+      <button class="btn" id="save" type="button">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Save</button>
+      <button class="btn-2" id="share" type="button">Share as a story</button>
+      <button class="btn-2 icon" id="next" type="button" aria-label="Older">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+  </div>
+</dialog>
+
 <script>
-  // the main page passes your wallpaper settings along, so "Wallpaper" shows that day in your style
+  // the main page passes your wallpaper settings along, so each day shows in your style
   const params = new URLSearchParams(location.search);
-  document.getElementById("back").href = "/";
-  const fmt = (iso) => new Date(iso + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+  for (const k of ["plan", "verses", "period", "screen", "mode", "format"]) params.delete(k);  // history is the verse of the day
+  const $ = (id) => document.getElementById(id);
+  const fmt = (iso, o) => new Date(iso + "T12:00:00").toLocaleDateString([], o || { weekday: "long", month: "long", day: "numeric" });
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const w = +(params.get("w") || 1206), h = +(params.get("h") || 2622);
+  function img(date, opts = {}) {
+    const p = new URLSearchParams(params);
+    p.set("date", date);
+    if (opts.thumb) { p.set("w", 600); p.set("h", Math.round(600 * h / w)); }
+    if (opts.story) { p.set("format", "story"); for (const k of ["w", "h", "top"]) p.delete(k); }
+    return "/verse.png?" + p;
+  }
+
+  let days = [], at = 0;
+  function open(i) {
+    at = i;
+    const d = days[i];
+    $("big").src = img(d.date);
+    $("big").alt = `Wallpaper for ${fmt(d.date)}: ${d.ref}`;
+    $("big-text").textContent = d.text;
+    $("big-ref").textContent = `${fmt(d.date)} · ${d.ref}`;
+    $("prev").disabled = i === 0;
+    $("next").disabled = i === days.length - 1;
+    if (!$("viewer").open) $("viewer").showModal();
+  }
+  $("close").onclick = () => $("viewer").close();
+  $("prev").onclick = () => at > 0 && open(at - 1);
+  $("next").onclick = () => at < days.length - 1 && open(at + 1);
+  document.addEventListener("keydown", (e) => {
+    if (!$("viewer").open) return;
+    if (e.key === "ArrowLeft") $("prev").click();
+    if (e.key === "ArrowRight") $("next").click();
+  });
+
+  // Save: the share sheet (iPhone: "Save Image") where files can be shared, otherwise download
+  async function saveOrShare(url, name) {
+    try {
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], name + (blob.type === "image/png" ? ".png" : ".jpg"), { type: blob.type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) return await navigator.share({ files: [file] });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch (e) { if (e.name !== "AbortError") window.open(url, "_blank"); }
+  }
+  $("save").onclick = () => saveOrShare(img(days[at].date), "lamp-" + days[at].date);
+  $("share").onclick = () => saveOrShare(img(days[at].date, { story: true }), "lamp-story-" + days[at].date);
+
+  function view(which) {
+    $("album").hidden = which !== "album";
+    $("list").hidden = which !== "list";
+    $("v-album").setAttribute("aria-pressed", which === "album");
+    $("v-list").setAttribute("aria-pressed", which === "list");
+  }
+  $("v-album").onclick = () => view("album");
+  $("v-list").onclick = () => view("list");
+
   fetch("/history.json" + (params.get("version") ? "?version=" + encodeURIComponent(params.get("version")) : ""))
     .then(r => r.ok ? r.json() : [])
-    .then(days => {
-      const list = document.getElementById("list");
-      list.textContent = "";
-      if (!days.length) { list.append(el("p", "empty", "Couldn't load past verses. Try again in a minute.")); return; }
-      for (const d of days) {
-        const p = new URLSearchParams(params);
-        p.set("date", d.date);
-        for (const k of ["plan", "verses", "period"]) p.delete(k);  // history is the verse of the day
-        const a = el("a", "", "Wallpaper");
-        a.href = "/verse.png?" + p;
-        a.target = "_blank";
+    .then(list => {
+      days = list;
+      $("album").textContent = "";
+      if (!days.length) { $("album").append(el("p", "empty", "Couldn't load past verses. Try again in a minute.")); return; }
+      days.forEach((d, i) => {
+        // album tile
+        const b = el("button");
+        const t = new Image();
+        t.loading = "lazy"; t.alt = `${fmt(d.date)}: ${d.ref}`;
+        t.src = img(d.date, { thumb: true });
+        t.style.aspectRatio = `${w} / ${h}`;
+        b.append(t, el("div", "d", fmt(d.date, { month: "short", day: "numeric" })), el("div", "", d.ref));
+        b.onclick = () => open(i);
+        $("album").append(b);
+        // list row
+        const a = el("button", "", "See the wallpaper");
+        a.type = "button"; a.onclick = () => open(i);
         const ref = el("div", "ref", d.ref);
         ref.append(a);
         const box = el("div", "day");
         box.append(el("div", "date", fmt(d.date)), el("div", "text", d.text), ref);
-        list.append(box);
-      }
+        $("list").append(box);
+      });
     })
-    .catch(() => { document.getElementById("list").textContent = "Couldn't load past verses."; });
+    .catch(() => { $("album").textContent = "Couldn't load past verses."; });
 </script>
 </body>
 </html>

@@ -2,352 +2,565 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lamp · A verse for your lock screen, every morning</title>
 <meta name="description" content="A free lock screen wallpaper for iPhone and Android that updates every morning with the verse of the day.">
-<meta name="theme-color" content="#141416">
+<meta name="theme-color" content="#0F1220">
+<link rel="preload" href="/fonts/lora.ttf" as="font" type="font/ttf" crossorigin>
 <style>
+  @font-face { font-family: "Lora"; src: url(/fonts/lora.ttf) format("truetype"); font-weight: 400 700; font-display: swap; }
+
   :root {
-    --bg: #141416; --card: #1c1c1f; --line: #2c2c30;
-    --fg: #f2ede4; --muted: #9a9488; --accent: #e8b65a;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    /* the page is the phone at 6 AM: pre-dawn indigo, one warm wick */
+    --night: #0F1220; --surface: #171B2E; --raised: #20253B; --active: #262C46; --hair: #2E3450; --edge: #646A8E;
+    --ink: #F3EEE6; --muted: #A7A3B8; --faint: #8B88A2;
+    --wick: #F5A35C; --on-wick: #1A1206; --error: #FF8A7A; --ok: #8FD3A8;
+    --serif: "Lora", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    --mono: ui-monospace, Menlo, monospace;
+    --ease: cubic-bezier(.16, 1, .3, 1);
+    --gutter: 20px;
+    color-scheme: dark;
+    accent-color: var(--wick);
+    caret-color: var(--wick);
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); line-height: 1.55; }
-  main { max-width: 980px; margin: 0 auto; padding: 64px 24px 40px; }
-  header { text-align: center; margin-bottom: 56px; }
-  .flame { width: 28px; height: 28px; margin: 0 auto 18px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-           background: radial-gradient(circle at 50% 70%, #fff3d6, var(--accent) 55%, #b8732a);
-           box-shadow: 0 0 40px 10px rgba(232,182,90,.25); }
-  h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(48px, 9vw, 76px); margin: 0; letter-spacing: .01em; }
-  .tagline { font-family: var(--serif); font-style: italic; font-size: 20px; color: var(--fg); margin: 14px auto 4px; max-width: 560px; }
-  .cite { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-  .lede { color: var(--muted); max-width: 540px; margin: 28px auto 0; }
+  ::selection { background: rgba(245, 163, 92, .35); }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 17px/1.5 var(--sans); }
+  a { color: var(--ink); text-underline-offset: 4px; text-decoration-color: var(--edge); }
+  a:hover { text-decoration-color: var(--wick); }
+  :focus-visible { outline: 2px solid var(--wick); outline-offset: 3px; border-radius: 6px; }
+  button { font: inherit; color: inherit; }
+  svg.i { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
-  .grid { display: grid; grid-template-columns: 300px 1fr; gap: 48px; align-items: start; }
-  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .phone { margin: 0 auto; } }
+  .page { max-width: 1120px; margin: 0 auto; padding: 32px var(--gutter) 48px; }
 
-  .phone { width: 300px; aspect-ratio: 1206 / 2622; border-radius: 44px; padding: 10px; background: #000;
-           box-shadow: 0 0 0 2px #2a2a2e, 0 30px 80px rgba(0,0,0,.5); position: relative; }
-  .phone img { width: 100%; height: 100%; object-fit: cover; border-radius: 34px; display: block; background: var(--card); }
+  /* ---- intro */
+  .intro { margin-bottom: 32px; max-width: 640px; }
+  .intro h1 { font: 600 44px/1 var(--serif); letter-spacing: -.02em; margin: 0 0 16px; }
+  .intro .verse { font: 400 22px/1.4 var(--serif); max-width: 30ch; text-wrap: balance; margin: 0; }
+  .intro .cite { font: 500 15px var(--sans); color: var(--muted); margin: 8px 0 0; }
+  .intro .lede { color: var(--muted); margin: 16px 0 0; max-width: 46ch; }
+
+  /* ---- preview */
+  .stage { display: flex; flex-direction: column; align-items: center; margin-bottom: 24px; }
+  .phone { width: 240px; aspect-ratio: 1206 / 2622; border-radius: 13.5% / 6.2%; padding: 8px; background: #000;
+           box-shadow: 0 24px 48px -12px rgba(0, 0, 0, .6); position: relative; }
+  .screen { position: relative; width: 100%; height: 100%; border-radius: 12% / 5.6%; overflow: hidden; background: var(--surface); }
+  .screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  #preview-next { opacity: 0; transition: opacity 280ms var(--ease); }
+  #preview-next.in { opacity: 1; }
+  .clock { position: absolute; top: 12.5%; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, .94);
+           font: 600 52px/1 var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .date { position: absolute; top: 9%; left: 0; right: 0; text-align: center; font: 600 13px var(--sans);
+          color: rgba(255, 255, 255, .88); pointer-events: none; }
   .widgets { position: absolute; top: 25.5%; left: 17%; right: 17%; display: flex; gap: 6%; pointer-events: none; }
   .widgets i { flex: 1; aspect-ratio: 1; border-radius: 50%; background: currentColor; opacity: .18; }
-  .layouts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
-  .layouts button { padding: 9px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
-                    color: var(--fg); cursor: pointer; font-size: 15px; }
-  .layouts button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
-  .layouts button[data-l=classic] { font-family: var(--serif); }
-  .layouts button[data-l=framed] { font: 600 12px var(--sans); letter-spacing: .2em; text-transform: uppercase; }
-  .layouts button[data-l=bold] { font: 800 15px var(--sans); text-transform: uppercase; letter-spacing: -.01em; }
-  .layouts button[data-l=elegant] { font-family: var(--serif); font-style: italic; font-size: 17px; }
-  .layouts button[data-l=statement] { font: 700 17px var(--serif); }
-  .layouts button[data-l=sideways] { font: 800 13px var(--sans); text-transform: uppercase; }
-  .layouts button[data-l=lettered] { font-family: var(--serif); font-style: italic; transform: rotate(-4deg); }
-  .layouts button[data-l=orbit] { font: 900 13px var(--sans); text-transform: uppercase; border-radius: 999px; }
-  .layouts button[data-l=keyword] { font: 500 13px var(--serif); letter-spacing: .25em; text-transform: uppercase; }
-  .toggle { display: flex; align-items: center; gap: 10px; margin-top: 18px; cursor: pointer; font-size: 15px; }
-  .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
-  .toggle small { color: var(--muted); }
-  .oops { position: absolute; inset: 40% 12% auto; text-align: center; color: var(--muted); font-size: 14px; }
-  .clock { position: absolute; top: 13%; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.92);
-           font: 600 64px/1 var(--sans); letter-spacing: -.02em; pointer-events: none; text-shadow: 0 1px 8px rgba(0,0,0,.15); }
-  .date { position: absolute; top: 9.5%; left: 0; right: 0; text-align: center; font: 600 15px var(--sans);
-          color: rgba(255,255,255,.85); pointer-events: none; }
+  .oops { position: absolute; inset: 40% 10% auto; text-align: center; color: var(--ink); font-size: 15px;
+          background: rgba(15, 18, 32, .85); padding: 12px; border-radius: 10px; }
+  .status { margin: 12px 0 0; font-size: 15px; color: var(--muted); text-align: center; min-height: 44px;
+            display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; justify-content: center; }
+  .status .ok { color: var(--ok); }
 
-  h2 { font-family: var(--serif); font-weight: 400; font-size: 28px; margin: 0 0 18px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin-bottom: 24px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
-  @media (max-width: 480px) { .row { grid-template-columns: 1fr; } }
-  select, input[type=text] { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
-           background: var(--bg); color: var(--fg); font: 15px var(--sans); }
-  .themes { display: flex; gap: 10px; flex-wrap: wrap; }
-  .swatch { width: 44px; height: 44px; border-radius: 12px; border: 2px solid transparent; cursor: pointer; position: relative; }
-  .swatch[aria-pressed=true] { border-color: var(--accent); }
-  .swatch span { position: absolute; inset: 0; display: grid; place-items: center; font: 600 15px var(--serif); }
-  .url { display: flex; gap: 8px; margin-top: 8px; }
-  .url input { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
-  button.copy { padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent); color: #1b1408; font: 600 14px var(--sans); cursor: pointer; white-space: nowrap; }
-  .btn { display: inline-block; padding: 12px 20px; border-radius: 12px; background: var(--accent); color: #1b1408;
-         text-decoration: none; font-weight: 600; margin-bottom: 18px; }
-  ol { padding-left: 20px; margin: 0; }
-  ol li { margin-bottom: 10px; }
-  code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: var(--bg); padding: 2px 6px; border-radius: 6px; }
-  .note { font-size: 14px; color: var(--muted); }
-  .colors { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 18px; }
-  .color { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--fg); cursor: pointer; }
-  .color input { width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
-  .checks .toggle { margin-top: 10px; }
-  .actions { display: flex; gap: 10px; margin: -8px 0 24px; flex-wrap: wrap; }
-  .ghost { padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--fg);
-           font: 14px var(--sans); cursor: pointer; text-decoration: none; }
-  .ghost:hover { border-color: var(--accent); }
-  .more-btn { background: none; border: 0; padding: 8px 0 0; color: var(--muted); font: 14px var(--sans); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-  details.more { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
-  details.more summary { cursor: pointer; color: var(--muted); font-size: 15px; margin-bottom: 4px; }
-  details.more[open] summary { margin-bottom: 16px; color: var(--fg); }
-  .extra[hidden] { display: none !important; }
-  .swatch.surprise { background: conic-gradient(#ff5fa2, #ffa34d, #2ad8a7, #2a7fd8, #8a4fe0, #ff5fa2); }
-  .gallery-wrap { margin-top: 40px; }
-  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
-  .gallery button { padding: 0; border: 0; background: none; cursor: pointer; color: var(--muted); font: 13px var(--sans); text-align: center; }
-  .gallery img { width: 100%; aspect-ratio: 1206 / 2622; object-fit: cover; border-radius: 18px; display: block;
-                 margin-bottom: 8px; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
-  .gallery button:hover img { box-shadow: 0 0 0 2px var(--accent); }
-  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 48px 24px; border-top: 1px solid var(--line); margin-top: 32px; }
+  /* small preview that stays in view on phones while choosing */
+  .mini { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: 56px; aspect-ratio: 9 / 19.5;
+          padding: 3px; border: 0; border-radius: 10px; background: #000; box-shadow: 0 12px 24px -8px rgba(0, 0, 0, .7);
+          cursor: pointer; z-index: 10; opacity: 0; transform: translateY(12px); pointer-events: none;
+          transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+  .mini.show { opacity: 1; transform: none; pointer-events: auto; }
+  .mini img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; display: block; }
+
+  /* ---- steps */
+  .step { background: var(--surface); border-radius: 16px; padding: 24px 20px; margin-bottom: 24px; }
+  .step h2 { font: 600 24px/1.2 var(--serif); margin: 0 0 4px; display: flex; gap: 12px; align-items: baseline; text-wrap: balance; }
+  .step h2 .num { color: var(--wick); font-variant-numeric: tabular-nums; }
+  .step .sub { color: var(--muted); margin: 0 0 24px; font-size: 15px; }
+  .field { margin-top: 24px; }
+  .field:first-of-type { margin-top: 0; }
+  .label { display: block; font: 600 15px var(--sans); color: var(--ink); margin: 0 0 12px; }
+  .label small, .help { font-weight: 400; color: var(--muted); font-size: 15px; }
+  .help { margin: 8px 0 0; line-height: 1.45; }
+
+  /* style swatches: a rail on phones, a wrap on wider screens */
+  .rail { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 calc(-1 * var(--gutter));
+          padding: 4px var(--gutter) 8px; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
+  .rail > * { scroll-snap-align: start; flex: none; }
+  .swatch { width: 64px; padding: 0; border: 0; background: none; cursor: pointer; text-align: center; color: var(--muted); }
+  .swatch .chip { display: block; width: 56px; height: 56px; margin: 4px auto 6px; border-radius: 12px; background: var(--raised);
+                  background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+  .swatch .name { display: block; font-size: 14px; line-height: 1.25; }
+  .swatch[aria-pressed=true] .chip { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .swatch[aria-pressed=true] .name { color: var(--ink); font-weight: 600; }
+  .swatch.surprise .chip { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 0; overflow: hidden; }
+  .swatch.surprise .chip i { display: block; }
+  .swatch:focus-visible { outline: none; }
+  .swatch:focus-visible .chip { outline: 2px solid var(--wick); outline-offset: 3px; }
+
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pills button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--edge); background: none;
+                  color: var(--ink); font-size: 16px; cursor: pointer; }
+  .pills button[aria-pressed=true] { background: var(--wick); border-color: var(--wick); color: var(--on-wick); font-weight: 600; }
+
+  .link-btn { min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 15px; cursor: pointer;
+              text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--edge); display: inline-flex; align-items: center; }
+  .link-btn:hover { color: var(--ink); text-decoration-color: var(--wick); }
+  .under { display: flex; flex-wrap: wrap; gap: 0 20px; align-items: center; }
+  .under .help { margin: 0; }
+
+  /* ideas */
+  .ideas .rail > button { width: 120px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; color: var(--muted); font-size: 14px; }
+  .ideas img { width: 100%; aspect-ratio: 1206 / 2622; object-fit: cover; border-radius: 14px; display: block; margin-bottom: 8px;
+               background: var(--raised); }
+  .ideas button:hover img { outline: 2px solid var(--edge); outline-offset: 2px; }
+  .ideas button:focus-visible { outline: none; }
+  .ideas button:focus-visible img { outline: 2px solid var(--wick); outline-offset: 3px; }
+
+  /* switches (label on the left, switch on the right, like iOS Settings) */
+  .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; cursor: pointer; }
+  .switch-row + .switch-row { border-top: 1px solid var(--hair); }
+  .switch-row span { line-height: 1.35; padding: 8px 0; }
+  .switch-row small { display: block; color: var(--muted); font-size: 15px; }
+  .switch { appearance: none; -webkit-appearance: none; flex: none; width: 51px; height: 31px; border-radius: 999px; margin: 0;
+            background: var(--active); box-shadow: inset 0 0 0 1px var(--edge); position: relative; cursor: pointer;
+            transition: background 200ms var(--ease); }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+                   background: var(--ink); transition: transform 200ms var(--ease); }
+  .switch:checked { background: var(--wick); box-shadow: none; }
+  .switch:checked::after { transform: translateX(20px); background: #fff; }
+  .switch:focus-visible { outline-offset: 2px; border-radius: 999px; }
+
+  /* more options */
+  details.more { margin-top: 24px; border-top: 1px solid var(--hair); }
+  details.more > summary { list-style: none; min-height: 56px; display: flex; align-items: center; justify-content: space-between;
+                           cursor: pointer; font: 600 17px var(--sans); }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more > summary svg { transition: transform 200ms var(--ease); }
+  details.more[open] > summary svg { transform: rotate(180deg); }
+  .group { padding: 8px 0 24px; }
+  .group + .group { border-top: 1px solid var(--hair); padding-top: 24px; }
+  .group h3 { font: 600 19px/1.3 var(--serif); margin: 0 0 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr; gap: 16px; margin-bottom: 8px; }
+  select, input[type=text] { width: 100%; min-height: 48px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--edge);
+           background: var(--raised); color: var(--ink); font: 16px var(--sans); }
+  select { appearance: none; -webkit-appearance: none; padding-right: 40px;
+           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23A7A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+           background-repeat: no-repeat; background-position: right 12px center; }
+  input::placeholder { color: var(--faint); }
+  .colors { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 12px; }
+  .color { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+  .color input { width: 44px; height: 44px; padding: 0; border: 1px solid var(--edge); border-radius: 10px; background: none; cursor: pointer; }
+
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 24px;
+         border-radius: 12px; border: 0; background: var(--wick); color: var(--on-wick); font: 600 17px var(--sans);
+         text-decoration: none; cursor: pointer; width: 100%; }
+  .btn:hover { background: #F8B57A; }
+  .btn:active { background: #E8914A; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn-2 { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
+           border-radius: 10px; border: 0; background: var(--raised); color: var(--ink); font: 500 16px var(--sans);
+           text-decoration: none; cursor: pointer; flex: none; }
+  .btn-2:hover { background: var(--active); }
+  .btn-2.done { color: var(--ok); }
+
+  /* setup checklist */
+  .progress { font: 500 15px var(--sans); color: var(--muted); margin: 8px 0 24px; }
+  .checklist { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  .checklist > li { position: relative; padding: 0 0 24px 44px; counter-increment: step; }
+  .checklist > li::before { content: counter(step); position: absolute; left: 0; top: -2px;
+                            width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+                            font: 600 16px var(--serif); color: var(--wick); box-shadow: inset 0 0 0 1.5px var(--wick); }
+  .checklist > li:not(:last-child)::after { content: ""; position: absolute; left: 15px; top: 34px; bottom: 6px; width: 1px; background: var(--hair); }
+  .checklist > li.done::before { content: "✓"; background: var(--ok); color: var(--night); box-shadow: none; font-family: var(--sans); }
+  .checklist > li.done .body { display: none; }
+  .checklist h3 { font: 600 19px/1.3 var(--serif); margin: 0 0 8px; }
+  .checklist li.done h3 { color: var(--muted); }
+  .checklist .body > * + * { margin-top: 12px; }
+  .checklist p { margin: 0; color: var(--muted); }
+  .checklist b { color: var(--ink); font-weight: 600; }
+  .taps { list-style: none; margin: 0; padding: 0; border-radius: 12px; background: var(--raised); }
+  .taps li { padding: 12px 16px; display: flex; gap: 12px; align-items: baseline; }
+  .taps li + li { border-top: 1px solid var(--hair); }
+  .taps li span { color: var(--muted); font-size: 15px; min-width: 1.2em; font-variant-numeric: tabular-nums; }
+  .taps .key { box-shadow: inset 3px 0 0 var(--wick); border-radius: 0; }
+
+  .set p { color: var(--muted); margin: 8px 0 8px; }
+
+  #phone-steps > summary { margin-bottom: 16px; }
+  .url { display: flex; gap: 8px; }
+  .url input { font: 14px var(--mono); }
+  .qr { display: block; width: 200px; height: 200px; border-radius: 12px; background: #fff; image-rendering: pixelated; margin: 0 0 8px; }
+  .plain .field:first-child { margin-top: 0; }
+  .manual ol { padding-left: 22px; margin: 24px 0 0; color: var(--muted); }
+  .manual ol li { margin-bottom: 10px; }
+  .manual b { color: var(--ink); }
+  code { font: 14px var(--mono); background: var(--raised); padding: 2px 6px; border-radius: 6px; }
+
+  .after { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 48px; }
+
+  footer { color: var(--muted); font-size: 15px; padding: 32px var(--gutter) calc(48px + env(safe-area-inset-bottom));
+           border-top: 1px solid var(--hair); max-width: 1120px; margin: 0 auto; }
+  footer p { margin: 0 0 8px; }
   footer a { color: var(--muted); }
+
+  @media (min-width: 560px) {
+    .grid2 { grid-template-columns: 1fr 1fr; }
+    .btn { width: auto; min-width: 280px; }
+    .step { padding: 32px; }
+  }
+  @media (min-width: 900px) {
+    :root { --gutter: 32px; }
+    .page { padding-top: 64px; }
+    .intro { margin-bottom: 48px; }
+    .intro h1 { font-size: 72px; }
+    .intro .verse { font-size: 26px; }
+    .intro .lede { font-size: 18px; }
+    .layout { display: grid; grid-template-columns: 340px minmax(0, 640px); gap: 72px; align-items: start; }
+    .stage { position: sticky; top: 32px; margin: 0; }
+    .phone { width: 300px; }
+    .clock { font-size: 64px; }
+    .date { font-size: 15px; }
+    .step { margin-bottom: 32px; }
+    .step h2 { font-size: 28px; }
+    .rail { margin: 0; padding: 4px 0 8px; }
+    #themes { flex-wrap: wrap; overflow: visible; gap: 8px; }
+    .ideas .rail > button { width: 112px; }
+    .mini { display: none; }
+  }
+  @media (hover: none) { .btn:hover { background: var(--wick); } .btn-2:hover { background: var(--raised); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <div class="flame" aria-hidden="true"></div>
+<main class="page">
+  <header class="intro">
     <h1>Lamp</h1>
-    <p class="tagline">&ldquo;Your word is a lamp for my feet, a light on my path.&rdquo;</p>
-    <div class="cite">Psalm 119:105 · NIV</div>
-    <p class="lede">A free lock screen for your iPhone or Android phone that shows the verse of the day and updates every morning automatically.</p>
+    <p class="verse">&ldquo;Your word is a lamp for my feet, a light on my path.&rdquo;</p>
+    <p class="cite">Psalm 119:105 (NIV)</p>
+    <p class="lede">A free lock screen for iPhone and Android that shows the verse of the day and updates itself every morning.</p>
   </header>
 
-  <div class="grid">
-    <div class="phone">
-      <img id="preview" alt="" src="/verse.png">
-      <div class="oops" id="oops" hidden>Today's verse couldn't load. Try again in a minute.</div>
-      <div class="date" id="date"></div>
-      <div class="clock" id="clock">9:41</div>
-      <div class="widgets" id="widgets" hidden><i></i><i></i><i></i><i></i></div>
-    </div>
+  <div class="layout">
+    <aside class="stage" id="stage" aria-label="Preview">
+      <div class="phone" id="phone">
+        <div class="screen">
+          <img id="preview" alt="Preview of your wallpaper with today's verse" src="/verse.png">
+          <img id="preview-next" alt="" aria-hidden="true">
+          <div class="date" id="date"></div>
+          <div class="clock" id="clock">9:41</div>
+          <div class="widgets" id="widgets" hidden><i></i><i></i><i></i><i></i></div>
+          <div class="oops" id="oops" hidden>Today's verse couldn't load. Try again in a minute.</div>
+        </div>
+      </div>
+      <p class="status" aria-live="polite">
+        <span id="updating" hidden>Updating…</span>
+        <span id="model-hint"></span>
+        <button class="link-btn" id="change-model" type="button">Change</button>
+        <span id="save-state-wrap" hidden>· <span id="save-state" class="ok">Saved</span></span>
+      </p>
+    </aside>
 
-    <div>
-      <section class="card">
-        <h2>1. Make it yours</h2>
-        <label for="model">Phone</label>
-        <select id="model">
-          <optgroup label="iPhone">
-            <option value="1206x2622" selected>iPhone 18 Pro</option>
-            <option value="1320x2868">iPhone 18 Pro Max</option>
-            <option value="1206x2622">iPhone 17 / 17 Pro / 16 Pro</option>
-            <option value="1320x2868">iPhone 17 Pro Max / 16 Pro Max</option>
-            <option value="1260x2736">iPhone Air</option>
-            <option value="1290x2796">iPhone 16 Plus / 15 Plus / 15 Pro Max / 14 Pro Max</option>
-            <option value="1179x2556">iPhone 16 / 16e / 15 / 15 Pro / 14 Pro</option>
-            <option value="1170x2532">iPhone 14 / 13 / 13 Pro / 12 / 12 Pro</option>
-            <option value="1284x2778">iPhone 14 Plus / 13 Pro Max / 12 Pro Max</option>
-            <option value="1080x2340">iPhone 13 mini / 12 mini</option>
-            <option value="750x1334">iPhone SE</option>
-          </optgroup>
-          <optgroup label="Android">
-            <option value="1280x2856" data-os="android">Pixel 10 Pro / 9 Pro</option>
-            <option value="1344x2992" data-os="android">Pixel 10 Pro XL / 9 Pro XL</option>
-            <option value="1080x2424" data-os="android">Pixel 10 / 9 / 9a</option>
-            <option value="1440x3120" data-os="android">Galaxy S25 Ultra / S25+ / S24 Ultra</option>
-            <option value="1080x2340" data-os="android">Galaxy S25 / S24 / A-series</option>
-            <option value="1080x2400" data-os="android">Other Android</option>
-          </optgroup>
-        </select>
-        <p class="note" id="model-hint" style="margin:6px 0 20px">&nbsp;</p>
+    <div class="steps">
+      <!-- 1. Choose a look -->
+      <section class="step" id="look" aria-labelledby="look-title">
+        <h2 id="look-title"><span class="num">1</span> Choose a look</h2>
+        <p class="sub">The preview shows today's verse and changes as you choose.</p>
 
-        <label>Style</label>
-        <div class="themes" id="themes"></div>
-        <button class="more-btn" id="more-themes" aria-expanded="false">More styles</button>
-        <div id="photo-field" hidden style="margin-top:10px">
-          <label class="ghost" for="photo-file" id="photo-label" style="display:inline-block;cursor:pointer;margin:0">Use my own photo</label>
-          <input type="file" accept="image/*" id="photo-file" hidden>
-          <span class="note" id="photo-state" style="margin-left:8px"></span>
+        <div class="field">
+          <span class="label" id="style-label">Style</span>
+          <div class="rail" id="themes" role="group" aria-labelledby="style-label"></div>
+          <div class="under">
+            <button class="link-btn" id="more-themes" type="button" aria-expanded="false">More styles</button>
+            <span id="photo-field" hidden>
+              <label class="link-btn" for="photo-file" id="photo-label">Use my own photo</label>
+              <input type="file" accept="image/*" id="photo-file" hidden>
+            </span>
+            <span class="help" id="photo-state" aria-live="polite"></span>
+          </div>
         </div>
 
-        <label style="margin-top:20px">Layout</label>
-        <div class="layouts" id="layouts"></div>
-        <button class="more-btn" id="more-layouts" aria-expanded="false">More layouts</button>
+        <div class="field">
+          <span class="label" id="layout-label">Layout</span>
+          <div class="pills" id="layouts" role="group" aria-labelledby="layout-label"></div>
+          <div class="under"><button class="link-btn" id="more-layouts" type="button" aria-expanded="false">More layouts</button></div>
+        </div>
 
-        <label class="toggle"><input type="checkbox" id="widgets-on">
-          <span>I use Lock Screen widgets <small>(moves the verse down to make room)</small></span></label>
+        <div class="field ideas">
+          <span class="label">Or start from an idea <small>· with calendars and seasons</small></span>
+          <div class="rail" id="gallery"></div>
+        </div>
+
+        <div class="field">
+          <label class="switch-row"><span>I use Lock Screen widgets<small>Moves the verse down to make room</small></span>
+            <input type="checkbox" class="switch" id="widgets-on"></label>
+        </div>
 
         <details class="more" id="more">
-          <summary>More options</summary>
-          <div class="row">
-            <div id="version-field" hidden>
-              <label for="version">Translation</label>
-              <select id="version"></select>
-            </div>
-            <div>
-              <label for="tz">Time zone <small style="opacity:.7">(set from this device)</small></label>
-              <select id="tz"></select>
-            </div>
-          </div>
-          <div class="row">
-            <div>
-              <label for="source">Verses</label>
-              <select id="source">
-                <option value="">Verse of the Day (YouVersion)</option>
-                <option value="psalms">Psalms: a favorite verse each day</option>
-                <option value="proverbs">Proverbs: wisdom for each day</option>
-                <option value="promises">Promises of God</option>
-                <option value="jesus">Words of Jesus</option>
-                <option value="awakeaz">Awake AZ series (January 2027)</option>
-                <option value="own">My own list…</option>
-              </select>
+          <summary>More options <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+
+          <div class="group">
+            <h3>Words</h3>
+            <div class="grid2">
+              <div id="version-field" hidden>
+                <label class="label" for="version">Translation</label>
+                <select id="version"></select>
+              </div>
+              <div>
+                <label class="label" for="source">Verses</label>
+                <select id="source">
+                  <option value="">Verse of the Day (YouVersion)</option>
+                  <option value="psalms">Psalms: a favorite verse each day</option>
+                  <option value="proverbs">Proverbs: wisdom for each day</option>
+                  <option value="promises">Promises of God</option>
+                  <option value="jesus">Words of Jesus</option>
+                  <option value="awakeaz">Awake AZ series (January 2027)</option>
+                  <option value="own">My own list…</option>
+                </select>
+              </div>
             </div>
             <div id="own-field" hidden>
-              <label for="own">Your verses, one a day <small style="opacity:.7">(separate with ;)</small></label>
+              <label class="label" for="own">Your verses, one a day <small>(separate with ;)</small></label>
               <input type="text" id="own" placeholder="John 3:16; Phil 4:13; Psalm 23:1">
             </div>
+            <label class="switch-row"><span>Same verse all week<small>Sunday to Saturday, for memorizing</small></span>
+              <input type="checkbox" class="switch" id="week-on"></label>
+            <div class="field">
+              <label class="label" for="note">A line of your own <small>(optional)</small></label>
+              <input type="text" id="note" maxlength="60" placeholder="Like “Pray for Mom”, shown under the verse">
+            </div>
           </div>
-          <label class="toggle"><input type="checkbox" id="week-on">
-            <span>Same verse all week <small>(Sunday to Saturday, for memorizing)</small></span></label>
-          <label class="toggle"><input type="checkbox" id="season-on">
-            <span>Follow the church year <small>(Advent, Christmas, Lent and Easter styles in season)</small></span></label>
-          <label style="margin-top:20px">Calendar <small style="opacity:.7">(shown small under the verse)</small></label>
-          <div class="checks">
-            <label class="toggle"><input type="checkbox" data-cal="month"><span>This month <small>(a small calendar, today marked)</small></span></label>
-            <label class="toggle"><input type="checkbox" data-cal="weekcal"><span>This week <small>(the seven days, today marked)</small></span></label>
-            <label class="toggle"><input type="checkbox" data-cal="dots"><span>The year in dots <small>(a dot per day)</small></span></label>
-            <label class="toggle"><input type="checkbox" data-cal="season"><span>Church season <small>(e.g. Advent · Week 2)</small></span></label>
-            <label class="toggle"><input type="checkbox" data-cal="countdown"><span>Countdown to Christmas and Easter</span></label>
-            <label class="toggle"><input type="checkbox" data-cal="reading"><span>Bible in a year <small>(today's chapters)</small></span></label>
+
+          <div class="group">
+            <h3>Look</h3>
+            <div class="grid2">
+              <div>
+                <label class="label" for="font">Font</label>
+                <select id="font">
+                  <option value="">Serif (Lora)</option>
+                  <option value="sans">Clean (Montserrat)</option>
+                  <option value="italic">Italic (Playfair)</option>
+                </select>
+              </div>
+              <div>
+                <label class="label" for="textsize">Text size</label>
+                <select id="textsize">
+                  <option value="small">Smaller</option>
+                  <option value="" selected>Normal</option>
+                  <option value="large">Larger</option>
+                </select>
+              </div>
+            </div>
+            <label class="switch-row"><span>Choose my own colors</span>
+              <input type="checkbox" class="switch" id="colors-on"></label>
+            <div class="colors" id="colors" hidden>
+              <label class="color"><input type="color" id="fg" value="#ffffff"><span>Text</span></label>
+              <label class="color"><input type="color" id="accent" value="#ff5fa2"><span>Highlight</span></label>
+              <label class="color" id="bg-field"><input type="color" id="bg" value="#141416"><span>Background</span></label>
+            </div>
           </div>
-          <label for="note" style="margin-top:20px">A line of your own <small style="opacity:.7">(optional, like "Pray for Mom")</small></label>
-          <input type="text" id="note" maxlength="60" placeholder="Shown small under the verse">
-          <label class="toggle"><input type="checkbox" id="night-on">
-            <span>Dim it at night <small>(a second, darker link for the evening)</small></span></label>
-          <label class="toggle"><input type="checkbox" id="colors-on">
-            <span>Choose my own colors</span></label>
-          <div class="colors" id="colors" hidden>
-            <label class="color"><input type="color" id="fg" value="#ffffff"><span>Text</span></label>
-            <label class="color"><input type="color" id="accent" value="#ff5fa2"><span>Highlight</span></label>
-            <label class="color" id="bg-field"><input type="color" id="bg" value="#141416"><span>Background</span></label>
+
+          <div class="group">
+            <h3>Under the verse</h3>
+            <label class="switch-row"><span>This month<small>A small calendar, today marked</small></span><input type="checkbox" class="switch" data-cal="month"></label>
+            <label class="switch-row"><span>This week<small>The seven days, today marked</small></span><input type="checkbox" class="switch" data-cal="weekcal"></label>
+            <label class="switch-row"><span>The year in dots<small>A dot for every day</small></span><input type="checkbox" class="switch" data-cal="dots"></label>
+            <label class="switch-row"><span>Show the church season<small>Like “Advent · Week 2”</small></span><input type="checkbox" class="switch" data-cal="season"></label>
+            <label class="switch-row"><span>Countdown<small>Days until Christmas and Easter</small></span><input type="checkbox" class="switch" data-cal="countdown"></label>
+            <label class="switch-row"><span>Bible in a year<small>Today's chapters</small></span><input type="checkbox" class="switch" data-cal="reading"></label>
+          </div>
+
+          <div class="group">
+            <h3>Seasons and evening</h3>
+            <label class="switch-row"><span>Seasonal styles<small>Advent, Christmas, Lent and Easter looks in season</small></span>
+              <input type="checkbox" class="switch" id="season-on"></label>
+            <label class="switch-row"><span>Dim it in the evening<small>A darker version after 4 pm, for a Sunset automation</small></span>
+              <input type="checkbox" class="switch" id="night-on"></label>
+          </div>
+
+          <div class="group">
+            <h3>Phone and time zone</h3>
+            <div class="grid2">
+              <div>
+                <label class="label" for="model">Phone</label>
+                <select id="model">
+                  <optgroup label="iPhone">
+                    <option value="1206x2622" selected>iPhone 18 Pro</option>
+                    <option value="1320x2868">iPhone 18 Pro Max</option>
+                    <option value="1206x2622">iPhone 17 / 17 Pro / 16 Pro</option>
+                    <option value="1320x2868">iPhone 17 Pro Max / 16 Pro Max</option>
+                    <option value="1260x2736">iPhone Air</option>
+                    <option value="1290x2796">iPhone 16 Plus / 15 Plus / 15 Pro Max / 14 Pro Max</option>
+                    <option value="1179x2556">iPhone 16 / 16e / 15 / 15 Pro / 14 Pro</option>
+                    <option value="1170x2532">iPhone 14 / 13 / 13 Pro / 12 / 12 Pro</option>
+                    <option value="1284x2778">iPhone 14 Plus / 13 Pro Max / 12 Pro Max</option>
+                    <option value="1080x2340">iPhone 13 mini / 12 mini</option>
+                    <option value="750x1334">iPhone SE</option>
+                  </optgroup>
+                  <optgroup label="Android">
+                    <option value="1280x2856" data-os="android">Pixel 10 Pro / 9 Pro</option>
+                    <option value="1344x2992" data-os="android">Pixel 10 Pro XL / 9 Pro XL</option>
+                    <option value="1080x2424" data-os="android">Pixel 10 / 9 / 9a</option>
+                    <option value="1440x3120" data-os="android">Galaxy S25 Ultra / S25+ / S24 Ultra</option>
+                    <option value="1080x2340" data-os="android">Galaxy S25 / S24 / A-series</option>
+                    <option value="1080x2400" data-os="android">Other Android</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div>
+                <label class="label" for="tz">Time zone <small>(from this device)</small></label>
+                <select id="tz"></select>
+              </div>
+            </div>
           </div>
         </details>
       </section>
 
-      <section class="card" id="saved" hidden>
-        <h2>2. Save your wallpaper</h2>
-        <div id="save-new">
-          <p class="note" style="margin-top:0">You get a short link that never changes. Come back here any time to
-            change the style, and your phone picks it up the next morning, with nothing to redo.</p>
-          <button class="btn" id="save-btn">Save my wallpaper</button>
-        </div>
-        <div id="save-have" hidden>
-          <p class="note" style="margin-top:0"><b id="save-state">Saved</b>. Changes you make on this page update
-            your wallpaper automatically.</p>
-          <label>Your link</label>
-          <div class="url">
-            <input type="text" id="my-link" readonly aria-label="Your personal wallpaper link">
-            <button class="copy" data-copy="my-link">Copy</button>
-          </div>
-          <p class="note">Your Home Screen gets the same background, softened, with no text, so apps stay easy to see.</p>
-          <p class="note">On another device? Open <a id="edit-link" href="#" style="color:var(--fg)">your edit link</a> there.
-            <button class="more-btn" id="forget" style="padding:0;margin-left:6px">Start a new wallpaper</button></p>
-        </div>
-      </section>
+      <!-- 2. Put it on your phone -->
+      <section class="step" id="setup" aria-labelledby="setup-title">
+        <h2 id="setup-title"><span class="num">2</span> <span id="setup-heading">Put it on your phone</span></h2>
 
-      <section class="card" id="plain-card">
-        <h2 id="plain-title">2. Copy your link</h2>
-        <label>Lock Screen</label>
-        <div class="url">
-          <input type="text" id="url" readonly aria-label="Your Lock Screen wallpaper link">
-          <button class="copy" data-copy="url">Copy</button>
-        </div>
-        <div id="night-field" hidden>
-          <label style="margin-top:14px">Night <small style="opacity:.7">(run this one from a second automation at Sunset)</small></label>
-          <div class="url">
-            <input type="text" id="night-url" readonly aria-label="Your night wallpaper link">
-            <button class="copy" data-copy="night-url">Copy</button>
+        <!-- after setup: the returning view -->
+        <div class="set" id="set-view" hidden>
+          <p>Tomorrow's verse arrives on its own each morning. Change your look above any time; there's nothing to redo on your phone.</p>
+          <div class="under">
+            <button class="link-btn" id="redo-setup" type="button">Setting up a new phone?</button>
+            <button class="link-btn" id="forget" type="button" hidden>Start a new wallpaper</button>
           </div>
         </div>
-        <details class="more">
-          <summary>Want a matching Home Screen too?</summary>
-          <p class="note" style="margin:0 0 8px">The same background, softened, with no text, so your apps stay easy to see.</p>
-          <div class="url">
-            <input type="text" id="home-url" readonly aria-label="Your Home Screen wallpaper link">
-            <button class="copy" data-copy="home-url">Copy</button>
+
+        <div id="setup-flow">
+          <!-- on a computer: hand off to the phone -->
+          <div id="qr-card" hidden>
+            <p class="sub">Scan this with your phone's camera. It opens this page there with your choices, sized for that phone.</p>
+            <img class="qr" id="qr" alt="QR code that opens this page on your phone" width="200" height="200">
+          </div>
+
+          <details id="phone-steps" open>
+            <summary class="link-btn" id="phone-steps-summary">What you'll do on the phone</summary>
+
+            <!-- iPhone -->
+            <div id="setup-ios">
+              <p class="progress" id="progress" aria-live="polite"></p>
+              <ol class="checklist" id="checklist">
+                <li data-step="add">
+                  <h3>Add the Lamp Shortcut</h3>
+                  <div class="body">
+                    <a class="btn" id="shortcut" href="#">Add Lamp to my iPhone</a>
+                    <p>It opens Apple's Shortcuts. Tap <b>Add Shortcut</b>, then come back here.</p>
+                  </div>
+                </li>
+                <li data-step="run">
+                  <h3>Run it once</h3>
+                  <div class="body">
+                    <a class="btn" id="run-lamp" href="#">Run Lamp now</a>
+                    <p>This hands Lamp your wallpaper link and runs it. Allow it to set your wallpaper when asked;
+                      today's verse appears on your Lock Screen. Then come back here.</p>
+                    <button class="btn-2" type="button" data-done="run">It worked</button>
+                  </div>
+                </li>
+                <li data-step="daily">
+                  <h3>Make it daily</h3>
+                  <div class="body">
+                    <p>iPhone asks you to turn this on yourself. In Shortcuts:</p>
+                    <ol class="taps">
+                      <li><span>1</span><div>Tap <b>Automation</b>, then <b>+</b></div></li>
+                      <li><span>2</span><div>Choose <b>Time of Day</b>, like 6:00 AM, and <b>Daily</b></div></li>
+                      <li class="key"><span>3</span><div>Choose <b>Run Immediately</b>, so it doesn't wait for you</div></li>
+                      <li><span>4</span><div>Tap <b>Next</b> and pick <b>Lamp</b></div></li>
+                      <li class="night-one" hidden><span>5</span><div>For the evening version, add one more: <b>Sunset</b>, <b>Run Immediately</b>, <b>Lamp</b></div></li>
+                    </ol>
+                    <button class="btn-2" type="button" data-done="daily">Done</button>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <!-- Android -->
+            <div id="setup-android" hidden>
+              <p class="sub" style="margin-top:8px">Android has no Shortcuts app, so a free automation app does the job. These steps use
+                <b>MacroDroid</b> from the Play Store; menu names can differ a little.</p>
+              <ol class="checklist">
+                <li><h3>Copy your link</h3><div class="body">
+                  <button class="btn" type="button" id="android-copy">Copy my link</button>
+                  <p>It never changes, so you can change your look here any time.</p></div></li>
+                <li><h3>Make a daily macro</h3><div class="body"><p>In MacroDroid, tap <b>Add Macro</b>. Trigger:
+                  <b>Date/Time → Day/Time Trigger</b>, a time like 6:00 AM, every day.</p></div></li>
+                <li><h3>Download the picture</h3><div class="body"><p>Action: <b>Connectivity → HTTP Request</b>, method
+                  <b>GET</b>, paste your link, and turn on <b>Save response to file</b> (like <code>Download/lamp.png</code>).</p></div></li>
+                <li><h3>Set it as wallpaper</h3><div class="body"><p>Action: <b>Device Settings → Set Wallpaper</b>,
+                  <b>Image from file</b>, that same file, <b>Lock Screen</b>. For the Home Screen too, repeat both actions
+                  with your link followed by <code>/home</code>.</p></div></li>
+                <li><h3>Test it</h3><div class="body"><p>Name the macro <b>Lamp</b>, save, and tap <b>Test macro</b>. Allow
+                  the permissions it asks for. Tasker works the same way.</p></div></li>
+              </ol>
+            </div>
+          </details>
+        </div>
+
+        <!-- by hand: links and manual steps -->
+        <details class="more" id="by-hand">
+          <summary>Set it up by hand <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="plain">
+            <div id="my-link-row" hidden>
+              <label class="label" for="my-link">Your link <small>· it never changes</small></label>
+              <div class="url"><input type="text" id="my-link" readonly><button class="btn-2" type="button" data-copy="my-link">Copy</button></div>
+              <p class="help">Home Screen: the same link followed by <code>/home</code>. On another device, open
+                <a id="edit-link" href="#">your edit link</a> to change this wallpaper there.</p>
+            </div>
+            <div id="save-new" hidden>
+              <button class="btn-2" type="button" id="save-btn">Make my link</button>
+              <p class="help">A short link that never changes. Come back here to change the look.</p>
+            </div>
+            <div id="plain-links" hidden>
+              <label class="label" for="url">Lock Screen</label>
+              <div class="url"><input type="text" id="url" readonly><button class="btn-2" type="button" data-copy="url">Copy</button></div>
+              <div id="night-field" hidden>
+                <label class="label" for="night-url" style="margin-top:16px">Evening</label>
+                <div class="url"><input type="text" id="night-url" readonly><button class="btn-2" type="button" data-copy="night-url">Copy</button></div>
+              </div>
+              <label class="label" for="home-url" style="margin-top:16px">Home Screen</label>
+              <div class="url"><input type="text" id="home-url" readonly><button class="btn-2" type="button" data-copy="home-url">Copy</button></div>
+            </div>
+            <div class="manual" id="manual">
+              <ol>
+                <li>Open <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Time of Day</b>. Pick a time, <b>Daily</b>, and <b>Run Immediately</b>.</li>
+                <li>Add <b>Get Contents of URL</b> and paste your link.</li>
+                <li>Add <b>Set Wallpaper Photo</b>, choose <b>Lock Screen</b>, and turn off <b>Show Preview</b> and <b>Crop to Subject</b>.</li>
+                <li>For the Home Screen, add a second <b>Get Contents of URL</b> with your Home Screen link and a <b>Set Wallpaper Photo</b> set to <b>Home Screen</b>.</li>
+                <li id="night-step" hidden>For the evening version, make a second automation at <b>Sunset</b> that does the same thing.</li>
+              </ol>
+              <p class="help">Choose a Lock Screen with no photo filter, so the colors stay true.</p>
+            </div>
           </div>
         </details>
       </section>
 
-      <div class="actions">
-        <button class="ghost" id="share">Share today's verse</button>
-        <a class="ghost" id="history-link" href="/history.html">Past verses</a>
+      <div class="after">
+        <button class="btn-2" id="share" type="button">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m8 7 4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+          Share today's verse</button>
+        <a class="btn-2" id="history-link" href="/history.html">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="9" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/></svg>
+          Past wallpapers</a>
       </div>
-
-      <section class="card" id="qr-card" hidden>
-        <h2>On a computer?</h2>
-        <p class="note" style="margin-top:0">Scan this with your iPhone's camera to finish there, with your choices
-          already filled in.</p>
-        <button class="btn" id="qr-btn">Show a QR code</button>
-        <img id="qr" alt="QR code that opens this page on your phone" width="220" height="220" hidden
-             style="display:block;margin-top:14px;border-radius:12px;background:#fff;image-rendering:pixelated">
-      </section>
-
-      <section class="card" id="setup-ios">
-        <h2>3. Set up the Shortcut</h2>
-        <div id="one-tap" hidden>
-          <a class="btn" id="shortcut" href="#">Add Lamp to my iPhone</a>
-          <ol>
-            <li>Tap the button above. It copies your link, then opens the Lamp Shortcut. Tap <b>Add Shortcut</b>.</li>
-            <li>Open the <b>Shortcuts</b> app and tap <b>Lamp</b> once. It saves your link and sets today's wallpaper.
-              Allow it to paste (only this once) and to set wallpaper when asked.</li>
-            <li>Make it daily: <b>Automation</b> → <b>+</b> → <b>Time of Day</b> (like 6:00 AM), <b>Daily</b>,
-              <b>Run Immediately</b>, then choose the <b>Lamp</b> shortcut.</li>
-            <li class="night-one" hidden>For the night version, add one more: <b>Sunset</b>, <b>Run Immediately</b>, <b>Lamp</b>.</li>
-          </ol>
-          <p class="note" id="relink-note">To switch to a different link later, delete the Lamp Shortcut and add it again with the button.</p>
-          <p class="note" id="saved-note" hidden>Want a new look? Just change it on this page. Your phone picks it up
-            the next morning, or tap <b>Lamp</b> in the Shortcuts app to see it now.</p>
-          <details class="more"><summary>Or set it up by hand</summary><div id="manual-slot"></div></details>
-        </div>
-        <div id="manual">
-        <ol>
-          <li>Open the <b>Shortcuts</b> app → <b>Automation</b> → <b>+</b> → <b>Time of Day</b>. Pick a time (like 6:00 AM), <b>Daily</b>, and <b>Run Immediately</b>.</li>
-          <li>Add <b>Get Contents of URL</b> and paste your link.</li>
-          <li>Add <b>Set Wallpaper Photo</b>, choose <b>Lock Screen</b>, then expand it and turn off <b>Show Preview</b> and <b>Crop to Subject</b>.</li>
-          <li>Tap the play button once to run it. iOS will ask for permission the first time.</li>
-          <li id="night-step" hidden>For the night version, make a second automation with <b>Sunset</b> as the trigger and your Night link, and add your morning link to the first one as usual.</li>
-          <li id="night-step-saved" hidden>For the night version, make a second automation with <b>Sunset</b> as the trigger that does the same thing. In the evening your link gives the dimmed version.</li>
-        </ol>
-        </div>
-        <p class="note">Tip: choose a Lock Screen with no photo filter, so the colors stay true.
-          For the Home Screen too, add a second <b>Get Contents of URL</b> with your Home Screen link (with a saved
-          wallpaper, that's your link followed by <b>/home</b>) and a
-          <b>Set Wallpaper Photo</b> set to <b>Home Screen</b>.</p>
-      </section>
-
-      <section class="card" id="setup-android" hidden>
-        <h2>3. Set up the automation</h2>
-        <p class="note" style="margin-top:0">Android has no Shortcuts app, so a free automation app does the
-          same job. These steps use <b>MacroDroid</b> from the Play Store. Menu names can differ a little between versions.</p>
-        <ol>
-          <li>In MacroDroid, tap <b>Add Macro</b>. For the trigger, choose <b>Date/Time → Day/Time Trigger</b> and pick a time (like 6:00 AM) on every day.</li>
-          <li>Add the action <b>Connectivity → HTTP Request</b>: method <b>GET</b>, paste your link, and turn on
-            <b>Save response to file</b> (for example <code>Download/lamp.png</code>).</li>
-          <li>Add the action <b>Device Settings → Set Wallpaper</b>, choose <b>Image from file</b>, pick that same file,
-            and set it to <b>Lock Screen</b>. For the Home Screen too, repeat both actions with your Home Screen link.</li>
-          <li>Name the macro <b>Lamp</b>, save it, then tap <b>Test macro</b> once. Allow the permissions it asks for.</li>
-        </ol>
-        <p class="note">Tasker works too: an <b>HTTP Request</b> action that saves to a file, then <b>Set Wallpaper</b>.</p>
-      </section>
     </div>
   </div>
-
-  <section class="gallery-wrap">
-    <h2>Ideas</h2>
-    <p class="note" style="margin-top:-8px">Today's verse in a few combinations. Tap one to use it.</p>
-    <div class="gallery" id="gallery"></div>
-  </section>
 </main>
 
+<button class="mini" id="mini" type="button" aria-label="Back to the preview"><img id="mini-img" alt=""></button>
+
 <footer>
-  Verse of the Day from <a href="https://www.youversion.com" rel="noopener">YouVersion</a>.
-  <span id="credit"></span><br>
-  Made by <a href="https://christiannewton.com">Christian Newton</a>. Free, no account needed.
+  <p>Verse of the Day from <a href="https://www.youversion.com" rel="noopener">YouVersion</a>. <span id="credit"></span></p>
+  <p>Made by <a href="https://christiannewton.com">Christian Newton</a>. Free, no account needed.</p>
 </footer>
 
 <script>
-  // Paste the iCloud link of your shared Shortcut here to show the "Get the Shortcut" button.
-  const SHORTCUT_URL = "https://www.icloud.com/shortcuts/76d058ffc98346a79545bdee110575fa";
+  // The iCloud link of the shared Lamp Shortcut (shows "Add Lamp to my iPhone").
+  const SHORTCUT_URL = "https://www.icloud.com/shortcuts/69e65fd95ed24a16ac8356cc5a60d311";
 
-  // [swatch background (CSS), text color]. Art styles are drawn fresh each day on the server.
+  // [swatch background (CSS), clock color on the preview]. Art styles are drawn fresh each day on the server.
   const THEMES = {
     dark:  ["#141416", "#f2ede4"],
     light: ["#f7f4ee", "#1f1d1a"],
@@ -367,54 +580,58 @@
     random: ["", "#fff"],
     photo: ["", "#fff"],
   };
+  const THEME_NAMES = { random: "Surprise me", photo: "Your photo" };
   const PLAIN = ["dark", "light", "sepia", "night"];
   // shown at first; everything else waits behind "More styles" / "More layouts"
   const BASIC_THEMES = ["dark", "light", "sepia", "dawn", "ocean", "marble", "random"];
   const BASIC_LAYOUTS = ["classic", "framed", "bold", "elegant", "random"];
-  const NAMES = { random: "Surprise me (a different style every day)" };
   const LAYOUTS = {
-    classic: "Classic",
-    framed: "Framed",
-    bold: "Bold",
-    elegant: "Elegant",
-    statement: "Statement",
-    sideways: "Sideways",
-    lettered: "Lettered",
-    orbit: "Orbit",
-    keyword: "Keyword",
-    random: "Surprise me",
+    classic: "Classic", framed: "Framed", bold: "Bold", elegant: "Elegant", statement: "Statement",
+    sideways: "Sideways", lettered: "Lettered", orbit: "Orbit", keyword: "Keyword", random: "Surprise me",
   };
-  let layout = "classic";
   const $ = (id) => document.getElementById(id);
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const onPhone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || matchMedia("(pointer: coarse)").matches;
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const smooth = () => (reduceMotion ? "auto" : "smooth");
+
   let theme = "dark";
+  let layout = "classic";
   // Personal links: settings saved on the server under a random id; the phone only knows /w/<id>.
   let wid = localStorage.getItem("lampId") || "";
   let personalOn = false;   // the server can save (it has storage)
   let ready = false;        // saved settings are loaded, so autosave can't overwrite them with defaults
   let pendingVersion = "";  // a saved translation, applied once the list loads
   let photoId = "";         // the visitor's own uploaded photo, if any
+  let detected = false;     // the phone model came from this device's screen
 
-  // themes
-  function addSwatch(name, bg, fg) {
+  // ---- styles
+  function addSwatch(name, bg) {
     const b = document.createElement("button");
+    b.type = "button";
     b.className = "swatch" + (name === "random" ? " surprise" : "");
-    if (bg) b.style.background = bg;
-    b.title = NAMES[name] || name;
-    b.setAttribute("aria-label", (NAMES[name] || name) + " style");
-    b.innerHTML = `<span style="color:${fg}">${name === "random" ? "?" : "Aa"}</span>`;
-    b.onclick = () => { theme = name; update(); };
     b.dataset.theme = name;
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    if (name === "random") for (const t of ["dawn", "ocean", "marble", "sepia"]) { const i = document.createElement("i"); i.style.background = THEMES[t][0]; chip.append(i); }
+    else if (bg) chip.style.background = bg;
+    const label = document.createElement("span");
+    label.className = "name";
+    label.textContent = THEME_NAMES[name] || cap(name);
+    b.append(chip, label);
+    if (name === "random") b.title = "A different style every day";
+    b.onclick = () => { theme = name; update(); };
     if (!BASIC_THEMES.includes(name)) { b.classList.add("extra"); b.hidden = true; }
     $("themes").insertBefore(b, $("themes").querySelector(".surprise"));
   }
-  for (const [name, [bg, fg]] of Object.entries(THEMES)) if (name !== "photo") addSwatch(name, bg, fg);
+  for (const [name, [bg]] of Object.entries(THEMES)) if (name !== "photo") addSwatch(name, bg);
   // photo styles: whatever images are in backgrounds/ on the server, shown as their own swatch
   fetch("/themes.json").then(r => r.ok ? r.json() : { photos: [] }).then(({ photos, personal }) => {
     personalOn = !!personal;
     $("photo-field").hidden = !personalOn;
     for (const name of photos) {
       THEMES[name] = ["", "#fff"];
-      addSwatch(name, `url(/verse.png?theme=${name}&screen=home&w=600&h=1300) center/cover`, "#fff");
+      addSwatch(name, `url(/verse.png?theme=${name}&screen=home&w=600&h=1300) center/cover`);
       if (name === "haze") { const b = $("themes").querySelector('[data-theme="haze"]'); b.hidden = false; b.classList.remove("extra"); }
     }
     update();
@@ -422,7 +639,7 @@
 
   for (const [key, name] of Object.entries(LAYOUTS)) {
     const b = document.createElement("button");
-    b.textContent = name; b.dataset.l = key;
+    b.type = "button"; b.textContent = name; b.dataset.l = key;
     b.onclick = () => { layout = key; update(); };
     if (!BASIC_LAYOUTS.includes(key)) { b.classList.add("extra"); b.hidden = true; }
     $("layouts").appendChild(b);
@@ -449,6 +666,8 @@
 
   const colors = { fg: false, accent: false, bg: false };  // only colors the visitor changed go in the link
   const isAndroid = () => $("model").selectedOptions[0].dataset.os === "android";
+  const origin = () => (location.hostname === "localhost" ? location.origin : `https://${location.host}`);
+  const myLink = () => `${origin()}/w/${wid}`;
 
   function link(opts = {}) {
     const [w, h] = (opts.size || $("model").value).split("x");
@@ -459,6 +678,8 @@
     if (versions.length > 1) p.set("version", $("version").value);
     const l = opts.layout || layout;
     if (l !== "classic") p.set("layout", l);
+    if ($("font").value) p.set("font", $("font").value);
+    if ($("textsize").value) p.set("textsize", $("textsize").value);
     if ($("widgets-on").checked) p.set("widgets", "1");
     // Android lock screen clocks sit lower and bigger than iPhone's
     else if (isAndroid()) p.set("top", "0.36");
@@ -474,64 +695,89 @@
     if (opts.mode) p.set("mode", opts.mode);
     if (opts.format) { p.set("format", opts.format); p.delete("w"); p.delete("h"); p.delete("top"); }
     if ($("colors-on").checked) for (const c of ["fg", "accent", "bg"]) if (colors[c]) p.set(c, $(c).value.slice(1));
-    const origin = location.hostname === "localhost" ? location.origin : `https://${location.host}`;
-    return `${origin}/verse.png?${p}`;
+    return `${origin()}/verse.png?${p}`;
   }
 
   function credit() {
     const v = versions.find(v => v.id === $("version").value) || versions[0];
-    if (!v) return;
-    $("credit").textContent = v.copyright || `Scripture from the ${v.title || v.abbreviation}.`;
+    if (v) $("credit").textContent = v.copyright || `Scripture from the ${v.title || v.abbreviation}.`;
+  }
+
+  // ---- the preview: keep the old picture until the new one is ready, then crossfade (the one motion moment)
+  let wanted = "", slow;
+  function showPreview(url) {
+    if (url === wanted) return;
+    wanted = url;
+    clearTimeout(slow);
+    slow = setTimeout(() => ($("updating").hidden = false), 150);  // only say so if it isn't instant
+    const im = new Image();
+    im.onload = () => {
+      if (wanted !== url) return;
+      clearTimeout(slow); $("updating").hidden = true; $("oops").hidden = true;
+      $("mini-img").src = url;
+      if (reduceMotion || !$("preview").naturalWidth) { $("preview").src = url; return; }
+      const next = $("preview-next");
+      next.src = url;
+      requestAnimationFrame(() => next.classList.add("in"));
+      setTimeout(() => { $("preview").src = url; next.classList.remove("in"); }, 300);
+    };
+    im.onerror = () => { if (wanted === url) { clearTimeout(slow); $("updating").hidden = true; $("oops").hidden = false; } };
+    im.src = url;
+  }
+
+  function modelHint() {
+    const o = $("model").selectedOptions[0];
+    $("model-hint").textContent = detected
+      ? (o.textContent.startsWith("Other") ? "Sized for most Android phones" : "Sized for this phone")
+      : `Sized for ${o.textContent.split(" / ")[0]}`;
   }
 
   function update() {
     document.querySelectorAll(".swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.theme === theme));
-    document.querySelectorAll(".layouts button").forEach(b => b.setAttribute("aria-pressed", b.dataset.l === layout));
+    document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed", b.dataset.l === layout));
     document.querySelectorAll(".extra[aria-pressed=true]").forEach(b => (b.hidden = false));  // keep the chosen one visible
     const url = link();
     $("url").value = url;
     $("home-url").value = link({ screen: "home" });
     $("night-url").value = link({ mode: "night" });
     $("night-field").hidden = !$("night-on").checked;
-    renderSaved();
-    $("night-step").hidden = !$("night-on").checked || savedMode();
-    $("night-step-saved").hidden = !$("night-on").checked || !savedMode();
+    $("night-step").hidden = !$("night-on").checked;
     document.querySelectorAll(".night-one").forEach(li => (li.hidden = !$("night-on").checked));
-    if (!$("qr").hidden && !wid) showQR();
-    if (ready && wid) queueSave();
     $("history-link").href = "/history.html?" + new URL(url).searchParams;
     $("own-field").hidden = $("source").value !== "own";
     $("bg-field").hidden = !PLAIN.includes(theme);
     $("colors").hidden = !$("colors-on").checked;
-    $("setup-ios").hidden = isAndroid();
-    $("setup-android").hidden = !isAndroid();
-    $("oops").hidden = true;
     $("widgets").hidden = !$("widgets-on").checked;
     // iOS tints the clock to suit the wallpaper: dark on light styles, white otherwise
     const ink = $("colors-on").checked && colors.fg && !PLAIN.includes(theme) ? "#fff" : (THEMES[theme] || ["", "#fff"])[1];
     for (const id of ["clock", "date", "widgets"]) $(id).style.color = ink;
-    $("preview").src = url;
+    showPreview(url);
     const [w, h] = $("model").value.split("x");
-    document.querySelector(".phone").style.aspectRatio = `${w} / ${h}`;
+    $("phone").style.aspectRatio = `${w} / ${h}`;
+    modelHint();
+    renderSetup();
+    if (!onPhone) queueQR();
+    if (ready && wid) queueSave();
     credit();
   }
 
-  $("preview").onerror = () => { $("oops").hidden = false; };
-  $("preview").onload = () => { $("oops").hidden = true; };
-  $("model").onchange = update;
-  $("version").onchange = update;
-  $("widgets-on").onchange = update;
-  $("tz").onchange = update;
-  $("week-on").onchange = update;
-  $("season-on").onchange = update;
-  $("source").onchange = update;
-  let typing;
-  $("own").oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
-  for (const c of ["fg", "accent", "bg"]) $(c).oninput = () => { colors[c] = true; update(); };
-  $("colors-on").onchange = update;
-  $("night-on").onchange = update;
+  $("model").onchange = () => { detected = false; update(); };
+  for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize"]) $(id).onchange = update;
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
-  $("note").oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
+  let typing;
+  for (const id of ["own", "note"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
+  for (const c of ["fg", "accent", "bg"]) $(c).oninput = () => { colors[c] = true; update(); };
+  $("change-model").onclick = () => { $("more").open = true; $("model").scrollIntoView({ block: "center", behavior: smooth() }); $("model").focus({ preventScroll: true }); };
+
+  for (const [btn, box, label] of [["more-themes", "themes", "More styles"], ["more-layouts", "layouts", "More layouts"]]) {
+    $(btn).onclick = () => {
+      const open = $(btn).getAttribute("aria-expanded") !== "true";
+      $(btn).setAttribute("aria-expanded", open);
+      $(btn).textContent = open ? "Fewer" : label;
+      $(box).querySelectorAll(".extra").forEach(el => { el.hidden = !open && el.getAttribute("aria-pressed") !== "true"; });
+    };
+  }
+
   // share a story-sized image of today's verse: the share sheet where supported, otherwise open it
   $("share").onclick = async () => {
     const u = link({ format: "story" });
@@ -542,22 +788,18 @@
     } catch (e) { if (e.name === "AbortError") return; }
     window.open(u, "_blank");
   };
-  for (const [btn, box] of [["more-themes", "themes"], ["more-layouts", "layouts"]]) {
-    $(btn).onclick = () => {
-      const open = $(btn).getAttribute("aria-expanded") !== "true";
-      $(btn).setAttribute("aria-expanded", open);
-      $(btn).textContent = open ? "Fewer" : (btn === "more-themes" ? "More styles" : "More layouts");
-      $(box).querySelectorAll(".extra").forEach(el => { el.hidden = !open && el.getAttribute("aria-pressed") !== "true"; });
-    };
+
+  const CHECK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  function copied(b, label = "Copy") {
+    b.innerHTML = CHECK + "Copied";
+    b.classList.add("done");
+    setTimeout(() => { b.textContent = label; b.classList.remove("done"); }, 1500);
   }
   document.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
-    await navigator.clipboard.writeText($(b.dataset.copy).value);
-    b.textContent = "Copied";
-    setTimeout(() => (b.textContent = "Copy"), 1500);
+    try { await navigator.clipboard.writeText($(b.dataset.copy).value); copied(b); } catch { $(b.dataset.copy).select(); }
   });
 
-  // gallery: today's verse in some combinations that work well; tap to use one. The first few show
-  // the calendar options, so people discover them without opening More options.
+  // ---- ideas: today's verse in combinations that work well; tap to use one
   const IDEAS = [
     { l: "elegant", t: "haze", cal: ["month"], name: "Month calendar" },
     { l: "bold", t: "aurora", cal: ["weekcal"], name: "Week calendar" },
@@ -567,33 +809,28 @@
     { l: "orbit", t: "haze", cal: [], week: true, name: "Verse of the week" },
     { l: "framed", t: "marble" }, { l: "orbit", t: "aurora" }, { l: "elegant", t: "alpine" },
     { l: "sideways", t: "dark" }, { l: "lettered", t: "ocean" }, { l: "bold", t: "dawn" },
-    { l: "keyword", t: "light" }, { l: "statement", t: "starlight" },
   ];
   for (const idea of IDEAS) {
     const opts = { layout: idea.l, theme: idea.t, cal: idea.cal || [], week: !!idea.week, season: !!idea.season };
     const b = document.createElement("button");
+    b.type = "button";
     const img = new Image();
     img.loading = "lazy";
-    img.alt = idea.name || `${LAYOUTS[idea.l]} layout, ${idea.t} style`;
+    img.alt = "";
     img.src = link({ ...opts, size: "600x1304" });
-    b.append(img, idea.name || `${LAYOUTS[idea.l]} · ${idea.t}`);
+    b.append(img, idea.name || `${LAYOUTS[idea.l]}, ${cap(idea.t)}`);
     b.onclick = () => {
       layout = idea.l; theme = idea.t;
       document.querySelectorAll("[data-cal]").forEach(c => (c.checked = opts.cal.includes(c.dataset.cal)));
       $("week-on").checked = opts.week;
       $("season-on").checked = opts.season;
-      if (idea.cal || idea.week) $("more").open = true;  // show which calendar options it turned on
       update();
-      document.querySelector(".phone").scrollIntoView({ behavior: "smooth" });
+      if (onPhone && $("phone").getBoundingClientRect().bottom < 0) $("stage").scrollIntoView({ behavior: smooth() });
     };
     $("gallery").appendChild(b);
   }
 
   // ---- saved wallpapers
-  const origin = () => (location.hostname === "localhost" ? location.origin : `https://${location.host}`);
-  const myLink = () => `${origin()}/w/${wid}`;
-  const savedMode = () => personalOn && !!wid;
-
   function settingsNow() {
     const o = Object.fromEntries(new URL(link()).searchParams);
     if ($("night-on").checked) o.night = "1";
@@ -612,6 +849,8 @@
     if (st.tz) { if (![...$("tz").options].some(o => o.value === st.tz)) $("tz").add(new Option(st.tz, st.tz)); $("tz").value = st.tz; }
     if (st.version) { pendingVersion = st.version; if ([...$("version").options].some(o => o.value === st.version)) $("version").value = st.version; }
     $("widgets-on").checked = st.widgets === "1";
+    $("font").value = st.font || "";
+    $("textsize").value = st.textsize || "";
     $("week-on").checked = st.period === "week";
     $("season-on").checked = st.season === "1";
     if (st.verses) { $("source").value = "own"; $("own").value = st.verses; }
@@ -623,7 +862,6 @@
     for (const c of ["fg", "accent", "bg"]) { colors[c] = !!st[c]; if (st[c]) { $(c).value = "#" + st[c]; anyColor = true; } }
     $("colors-on").checked = anyColor;
     $("night-on").checked = st.night === "1";
-    if (st.version || st.period || st.season || st.plan || st.verses || st.cal || st.note || st.night || anyColor) $("more").open = true;
   }
 
   let saveTimer, lastSaved = "";
@@ -638,68 +876,123 @@
     localStorage.setItem("lampId", wid);
     return j;
   }
+  function saveState(text, ok = true) {
+    $("save-state-wrap").hidden = !wid;
+    $("save-state").textContent = text;
+    $("save-state").className = ok ? "ok" : "";
+  }
   function queueSave() {
     if (JSON.stringify(settingsNow()) === lastSaved) return;
-    $("save-state").textContent = "Saving…";
+    saveState("Saving…", false);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => saveNow(false)
-      .then(() => ($("save-state").textContent = "Saved"))
-      .catch(() => ($("save-state").textContent = "Couldn't save just now. Your next change will try again")), 700);
+      .then(() => saveState("Saved"))
+      .catch(() => saveState("Couldn't save just now. Your next change will try again", false)), 700);
   }
-  function forget() { wid = ""; localStorage.removeItem("lampId"); update(); }
-
-  function renderSaved() {
-    $("saved").hidden = !personalOn;
-    $("plain-card").hidden = personalOn;
-    $("save-new").hidden = !!wid;
-    $("save-have").hidden = !wid;
-    $("relink-note").hidden = savedMode();
-    $("saved-note").hidden = !savedMode();
-    if (wid) { $("my-link").value = myLink(); $("edit-link").href = `/?edit=${wid}`; }
-  }
+  function forget() { wid = ""; localStorage.removeItem("lampId"); setProgress({}); saveState(""); update(); }
+  // a link to hand out: the personal one (made now if needed) when saving is on, else the plain one
+  const ensureLink = () => !personalOn ? Promise.resolve($("url").value)
+    : wid ? Promise.resolve(myLink())
+    : saveNow(true).then(() => { saveState("Saved"); update(); return myLink(); }).catch(() => $("url").value);
 
   $("save-btn").onclick = async () => {
     $("save-btn").disabled = true;
-    try { await saveNow(true); $("save-state").textContent = "Saved"; update(); }
+    try { await saveNow(true); saveState("Saved"); update(); }
     catch { $("save-btn").textContent = "Couldn't save. Try again"; }
     $("save-btn").disabled = false;
   };
-  $("forget").onclick = () => { if (confirm("Start a new wallpaper? Your current link keeps its last look, but this page won't change it any more.")) forget(); };
+  $("forget").onclick = () => {
+    if (confirm("Start a new wallpaper? Your current link keeps its last look, but this page won't change it any more.")) forget();
+  };
 
   // copy text that is still being worked out (Safari only allows copying during the tap itself)
   async function copyLater(textPromise) {
     try {
       if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
         await navigator.clipboard.write([new ClipboardItem({ "text/plain": textPromise.then(t => new Blob([t], { type: "text/plain" })) })]);
-        return;
+        return true;
       }
     } catch {}
-    try { await navigator.clipboard.writeText(await textPromise); } catch {}
+    try { await navigator.clipboard.writeText(await textPromise); return true; } catch { return false; }
   }
 
-  // One-tap install: copy this visitor's link, then open the shared Shortcut. The Shortcut reads the
-  // copied link the first time it runs and saves it, so nobody has to paste anything. With saving
-  // on, the copied link is their personal /w/<id> link, so later changes need nothing on the phone.
+  // ---- setup: a checklist that remembers where you are, and a clear finish
+  const STEPS = ["add", "run", "daily"];
+  const getProgress = () => { try { return JSON.parse(localStorage.getItem("lampSetup") || "{}"); } catch { return {}; } };
+  const setProgress = (p) => localStorage.setItem("lampSetup", JSON.stringify(p));
+  const allDone = () => STEPS.every(s => getProgress()[s]);
+  function markDone(step) {
+    const p = getProgress(); p[step] = 1; setProgress(p);
+    renderSetup();
+    const cur = document.querySelector("#checklist li.current");
+    (cur || $("setup")).scrollIntoView({ block: cur ? "center" : "start", behavior: smooth() });
+  }
+  document.querySelectorAll("[data-done]").forEach(b => (b.onclick = () => markDone(b.dataset.done)));
+
+  function renderSetup() {
+    const p = getProgress();
+    const finished = allDone() && !isAndroid();
+    $("set-view").hidden = !finished;
+    $("setup-flow").hidden = finished;
+    $("setup-heading").textContent = finished ? "You're set" : "Put it on your phone";
+    $("forget").hidden = !wid;
+    const current = STEPS.find(s => !p[s]);
+    document.querySelectorAll("#checklist > li").forEach(li => {
+      li.classList.toggle("done", !!p[li.dataset.step]);
+      li.classList.toggle("current", li.dataset.step === current);
+    });
+    const n = STEPS.filter(s => p[s]).length;
+    $("progress").textContent = n ? `Step ${Math.min(n + 1, 3)} of 3` : "Three steps, about two minutes";
+    $("setup-ios").hidden = isAndroid() || !SHORTCUT_URL;
+    $("setup-android").hidden = !isAndroid();
+    // on a computer: QR first, phone steps folded away
+    $("qr-card").hidden = onPhone;
+    $("phone-steps-summary").hidden = onPhone;
+    // by hand
+    $("my-link-row").hidden = !(personalOn && wid);
+    $("save-new").hidden = !(personalOn && !wid);
+    $("plain-links").hidden = personalOn;
+    if (wid) { $("my-link").value = myLink(); $("edit-link").href = `/?edit=${wid}`; }
+    if (SHORTCUT_URL) $("run-lamp").href = runUrl(wid ? myLink() : $("url").value);
+  }
+  if (!onPhone) $("phone-steps").open = false;
+  $("redo-setup").onclick = () => { setProgress({}); renderSetup(); $("setup").scrollIntoView({ behavior: smooth() }); };
+  // coming back from the Shortcuts app: bring the next step into view
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || allDone() || !getProgress().add) return;
+    renderSetup();
+    const cur = document.querySelector("#checklist li.current");
+    if (cur) cur.scrollIntoView({ block: "center" });
+  });
+
+  // Install: make sure this visitor has a link, then open the shared Shortcut to add it.
+  // Run: open the Shortcut with the link as its input (shortcuts://run-shortcut). The Shortcut keeps the
+  // link the first time, so nothing is pasted and later changes need nothing on the phone.
+  const runUrl = (l) => `shortcuts://run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`;
   if (SHORTCUT_URL) {
-    $("one-tap").hidden = false;
-    $("manual-slot").append($("manual"));  // the by-hand steps move under "Or set it up by hand"
     $("shortcut").href = SHORTCUT_URL;
     $("shortcut").onclick = async (e) => {
       e.preventDefault();
-      const text = !personalOn ? Promise.resolve($("url").value)
-        : wid ? Promise.resolve(myLink())
-        : saveNow(true).then(() => { update(); return myLink(); }).catch(() => $("url").value);
-      await copyLater(text);
+      await ensureLink();
+      const p = getProgress(); p.add = 1; setProgress(p);
       location.href = SHORTCUT_URL;
+      setTimeout(renderSetup, 500);
     };
+    $("run-lamp").onclick = async (e) => {
+      e.preventDefault();
+      location.href = runUrl(await ensureLink());
+    };
+  } else {
+    $("by-hand").open = true;
   }
+  $("android-copy").onclick = async () => { if (await copyLater(ensureLink())) copied($("android-copy"), "Copy my link"); };
 
   // ---- your own photo: shrunk on the phone first (fast upload, no location data), then stored
   function setPhoto(id, previewUrl) {
     photoId = id;
     let b = $("themes").querySelector('[data-theme="photo"]');
-    if (!b) { addSwatch("photo", "", "#fff"); b = $("themes").querySelector('[data-theme="photo"]'); b.hidden = false; b.classList.remove("extra"); b.title = "Your photo"; }
-    b.style.background = `url(${previewUrl || `/verse.png?theme=photo&photo=${id}&screen=home&w=600&h=1300`}) center/cover`;
+    if (!b) { addSwatch("photo", ""); b = $("themes").querySelector('[data-theme="photo"]'); b.hidden = false; b.classList.remove("extra"); }
+    b.querySelector(".chip").style.background = `url(${previewUrl || `/verse.png?theme=photo&photo=${id}&screen=home&w=600&h=1300`}) center/cover`;
     $("photo-label").textContent = "Change my photo";
   }
   $("photo-file").onchange = async () => {
@@ -726,20 +1019,17 @@
   };
 
   // ---- on a computer: a QR code that opens this page on the phone, with these choices
-  function showQR() {
-    const target = wid ? `${origin()}/?edit=${wid}` : `${origin()}/?${new URL(link()).searchParams}`;
-    $("qr").src = `/qr.png?u=${encodeURIComponent(target)}`;
-    $("qr").hidden = false;
+  let qrTimer;
+  function queueQR() {
+    clearTimeout(qrTimer);
+    qrTimer = setTimeout(() => {
+      const target = wid ? `${origin()}/?edit=${wid}` : `${origin()}/?${new URL(link()).searchParams}`;
+      const src = `/qr.png?u=${encodeURIComponent(target)}`;
+      if ($("qr").getAttribute("src") !== src) $("qr").src = src;
+    }, 400);
   }
-  const onPhone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || matchMedia("(pointer: coarse)").matches;
-  $("qr-card").hidden = onPhone;
-  $("qr-btn").onclick = async () => {
-    if (personalOn && !wid) { try { await saveNow(true); update(); } catch {} }
-    showQR();
-    $("qr-btn").hidden = true;
-  };
 
-  // ---- pick the phone model from the screen size
+  // ---- pick the phone model from the screen size (always, on a phone: it knows best)
   function detectModel() {
     const ua = navigator.userAgent, ios = /iPhone/.test(ua), android = /Android/i.test(ua);
     if (!ios && !android) return;
@@ -749,13 +1039,15 @@
     const opts = [...$("model").options].filter(o => (o.dataset.os === "android") === android);
     let pick = opts.find(o => { const [ow, oh] = o.value.split("x").map(Number); return Math.abs(ow - w) <= 4 && Math.abs(oh - h) <= 8; });
     if (!pick && android) pick = opts.find(o => o.textContent.startsWith("Other"));
-    if (pick) {
-      pick.selected = true;
-      $("model-hint").textContent = pick.textContent.startsWith("Other")
-        ? "Sized for most Android phones. Pick yours if it's listed." : "Picked to fit this phone.";
-    }
-    else $("model-hint").textContent = "Choose your phone so the wallpaper fits.";
+    if (pick) { pick.selected = true; detected = true; }
   }
+
+  // ---- the small preview that follows you down the page on a phone
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([e]) => $("mini").classList.toggle("show", !e.isIntersecting && e.boundingClientRect.top < 0))
+      .observe($("phone"));
+  }
+  $("mini").onclick = () => $("stage").scrollIntoView({ behavior: smooth() });
 
   // ---- start: an edit link, a shared link, a saved wallpaper on this device, or a fresh start
   (async () => {
@@ -767,15 +1059,16 @@
       try {
         const r = await fetch(`/w/${wid}.json`);
         if (r.status === 404) { wid = ""; localStorage.removeItem("lampId"); }
-        else if (r.ok) { applySettings((await r.json()).settings); loaded = true; $("save-state").textContent = "Saved"; }
+        else if (r.ok) { applySettings((await r.json()).settings); loaded = true; }
       } catch {}
-      if (wid && !loaded) $("save-state").textContent = "Couldn't load your saved wallpaper. Reload to try again";
     }
     if (!wid && q.get("theme")) applySettings(Object.fromEntries(q));
-    else if (!wid) detectModel();
+    // what's saved now; if this phone needs a different size, the first update saves the change
+    if (wid && loaded) lastSaved = JSON.stringify(settingsNow());
+    detectModel();
     ready = !wid || loaded;  // never autosave over a wallpaper we couldn't load
+    if (wid) saveState(loaded ? "Saved" : "Couldn't load your saved wallpaper. Reload to try again", loaded);
     update();
-    lastSaved = wid ? JSON.stringify(settingsNow()) : "";
   })();
 
   // fake lock screen clock over the preview

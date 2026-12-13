@@ -41,6 +41,8 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 | param | default | notes |
 |---|---|---|
 | `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic), `statement` (huge left-aligned serif, reference curved around it), `sideways` (key phrase running up the left edge), `lettered` (key phrase in slanted brush script with a swash), `orbit` (key phrase inside a tilted ring with sparkles), `keyword` (verse small, one word huge beneath), `random` (a different one each day) |
+| `font` | serif (Lora) | `sans` (Montserrat) or `italic` (Playfair Display Italic) |
+| `textsize` | normal | `small` or `large` (large grows the verse only as far as it still fits) |
 | `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`. Seasonal: `advent` (a candle is lit each Sunday), `christmas`, `lent`, `easter`. Photos: every image in `backgrounds/` becomes a style named after its file (e.g. `haze`); drop in more to add styles. `random`: a different style each day |
 | `widgets` | | `1` if you use Lock Screen widgets: moves the verse below them |
 | `bg`, `fg`, `accent` | | custom background (plain styles), text and highlight colors, 6-digit hex without `#` |
@@ -140,31 +142,36 @@ on the phone with the same wallpaper.
 ### 5. The one-tap Shortcut
 
 Build this once on your iPhone, name it **Lamp**, then ⋯ → **Share** → **Copy iCloud Link** and paste the
-link into `SHORTCUT_URL` near the bottom of `public/index.html`. The page then shows **Add Lamp to my
-iPhone**, which saves the visitor's wallpaper, copies their `/w/<id>` link, and opens your Shortcut. On
-its first run the Shortcut picks the link up from the clipboard and keeps it.
+link into `SHORTCUT_URL` near the bottom of `public/index.html`. The page shows **Add Lamp to my
+iPhone** (opens your Shortcut to add it), then **Run Lamp now**, which opens
+`shortcuts://run-shortcut?name=Lamp&input=text&text=<their /w/ link>`. On that first run the Shortcut
+gets the link as its input and keeps it. Nothing is copied or pasted.
 
 1. **Get File from Folder** (called **Get File** on older iOS) → folder **Shortcuts** in iCloud Drive, path `lamp-link.txt`, with **Error If Not Found** off.
 2. **If** File **has any value**: **Set Variable** `Link` to File.
-   **Otherwise:** **Get Clipboard**, then **If** Clipboard **contains** `/w/`: **Save File** (Clipboard)
+   **Otherwise:** **If** **Shortcut Input** **begins with** `http`: **Save File** (Shortcut Input)
    to `lamp-link.txt` with **Ask Where to Save** off and **Overwrite If File Exists** on, then
-   **Set Variable** `Link` to Clipboard. **Otherwise**, **Show Alert** "Open lamp.christiannewton.com
-   and tap Add Lamp to my iPhone" and **Stop This Shortcut**.
+   **Set Variable** `Link` to Shortcut Input. **Otherwise**, **Show Alert** "Open
+   lamp.christiannewton.com and tap Run Lamp now" and **Stop This Shortcut**.
+   (Using Shortcut Input adds **Receive Any input from Nowhere** at the top; set **If there's no
+   input** to **Continue**.)
 3. **Get Contents of URL** `Link` → **Set Wallpaper Photo**: Lock Screen, with **Show Preview** and
    **Crop to Subject** off.
 4. **Text** `Link/home` → **Get Contents of URL** → **Set Wallpaper Photo**: Home Screen (same switches off).
 
-The clipboard is read only on the very first run, so there's no "Allow paste?" prompt in the morning.
-Personal links never change, so the saved file never needs updating.
+The morning automation runs it with no input; by then the saved file is there. Personal links never
+change, so the file never needs updating. After changing the Shortcut, share it again: the iCloud link
+changes, so update `SHORTCUT_URL`.
 
 Visitors then add one **Time of Day** automation (Daily, Run Immediately, run Lamp), plus a **Sunset**
 one if they want the night version. iOS doesn't let a Shortcut create automations itself, so the page
 walks them through it. Changing the style later is done on the website; nothing changes on the phone.
 
-### Past verses
+### Past wallpapers
 
-`/history.html` lists the last 30 verses of the day (from `/history.json`), each with a link to that
-day's wallpaper in your style.
+`/history.html` is an album of the last 30 verses of the day (from `/history.json`), each drawn in the
+visitor's own style. Tap one to see it full size, step through days, save it (the share sheet's
+**Save Image** on iPhone) or share it as a story. A List view shows the verse text.
 
 ### Android
 

@@ -22,6 +22,8 @@ GET /versions.json lists the translations offered; /themes.json lists photo styl
   verses      your own list, e.g. verses=John 3:16; Phil 4:13-14  (one a day, looping)
   accent      hex color for the highlighted words
   screen      home: a matching Home Screen wallpaper (the background only, softened)
+  font        sans (Montserrat) or italic (Playfair Display Italic); default is the serif (Lora)
+  textsize    small or large (large grows the verse only as far as it fits)
   cal         comma list of: month (a small calendar of this month), weekcal (this week, with dates), dots (the year, a dot per day), season (church season line), countdown
               (days to Christmas/Easter), reading (Bible in a year), week (S M T W T F S)
   note        a short line of your own under the verse (60 characters; LAMP_NOTES=0 turns it off)
@@ -42,6 +44,7 @@ import math
 import os
 import random
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -287,11 +290,18 @@ def _clean(text):
 # ---------------------------------------------------------------- drawing
 
 _font_cache = {}
+_font_swap = threading.local()  # the visitor's font choice, for the render in progress on this thread
+FONT_CHOICES = {  # font=… -> which files stand in for the verse and reference fonts
+    "sans": {"verse": "sans", "ref": "sans"},       # Montserrat: clean and modern
+    "italic": {"verse": "display-italic", "ref": "sans"},  # Playfair Display Italic: graceful
+}
 
 
 def _font(name, size, weight=None):
     """name: 'verse' or 'ref'. Both use fonts/verse.ttf (Lora, variable weight) unless overridden
-    with VERSE_FONT / REF_FONT. weight: a named instance like 'Regular' or 'Medium'."""
+    with VERSE_FONT / REF_FONT, or swapped by the visitor's font choice. weight: a named instance
+    like 'Regular' or 'Medium'."""
+    name = getattr(_font_swap, "map", {}).get(name, name)
     key = (name, size, weight)
     if key in _font_cache:
         return _font_cache[key]
@@ -1401,7 +1411,8 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
-           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None):
+           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, font=None,
+           textsize=None):
     arts = ART
     if photo:  # the visitor's own photo, centered
         theme = "_photo"
@@ -1449,11 +1460,17 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     box_bottom = band_y - int(w * 0.07) if band else int(h * bottom)  # clear of the clock and bottom buttons
     box = (margin, int(h * top), w - margin, box_bottom)
     lay = LAYOUTS.get(layout, _lay_classic)
-    ops, block_h, size = lay(dr, text, ref, w, box)
+    _font_swap.map = FONT_CHOICES.get(font, {})
+    try:
+        ops, block_h, size = lay(dr, text, ref, w, box)
+    finally:
+        _font_swap.map = {}
     oy = box[1] + max(0, (box[3] - box[1] - block_h) // 2)
 
     masks = {k: Image.new("L", (w, h), 0) for k in ("main", "sub", "accent")}
     _draw_ops(masks, ops, oy)
+    if textsize in ("small", "large"):  # scale the drawn verse about its center
+        size = int(size * _scale_text(masks, w, box, 0.84 if textsize == "small" else 1.2))
     if band:
         _draw_ops(masks, band, band_y)
     if shadow:  # soft dark halo so light text stays readable over busy art
@@ -1466,6 +1483,36 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
 
     return _encode(img, theme in arts)
+
+
+def _scale_text(masks, w, box, k):
+    """Shrink or grow the verse (already drawn into masks) about its center. Growing stops where the
+    verse would leave its box or come within 5% of the screen edge. Returns the scale used."""
+    bbox = None
+    for m in masks.values():
+        b = m.getbbox()
+        if b:
+            bbox = b if not bbox else (min(bbox[0], b[0]), min(bbox[1], b[1]), max(bbox[2], b[2]), max(bbox[3], b[3]))
+    if not bbox:
+        return 1.0
+    cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+    if k > 1:
+        bw, bh = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        k = min(k, w * 0.90 / max(bw, 1), (box[3] - box[1]) * 0.98 / max(bh, 1))
+        k = max(k, 1.0)
+        # stay inside the box vertically (clear of the clock and the calendar)
+        if cy - k * (cy - bbox[1]) < box[1] or cy + k * (bbox[3] - cy) > box[3]:
+            cy = min(max(cy, box[1] + k * (cy - bbox[1])), box[3] - k * (bbox[3] - cy))
+            ccy = (bbox[1] + bbox[3]) / 2
+            # shifting the center: move the drawing too
+            for name, m in masks.items():
+                masks[name] = m.transform(m.size, Image.AFFINE, (1, 0, 0, 0, 1, ccy - cy), resample=Image.BICUBIC)
+    if abs(k - 1) < 0.01:
+        return 1.0
+    for name, m in masks.items():
+        masks[name] = m.transform(m.size, Image.AFFINE, (1 / k, 0, cx - cx / k, 0, 1 / k, cy - cy / k),
+                                  resample=Image.BICUBIC)
+    return k
 
 
 def _encode(img, art):
@@ -1926,6 +1973,8 @@ def build(qs):
     cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week"))
     note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
     opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo,
+                font=q.get("font") if q.get("font") in FONT_CHOICES else None,
+                textsize=q.get("textsize") if q.get("textsize") in ("small", "large") else None,
                 extras=cal, note=note, period_week=q.get("period") == "week", **size,
                 bg=q.get("bg") if HEX.match(q.get("bg", "")) else None,
                 fg=q.get("fg") if HEX.match(q.get("fg", "")) else None,
@@ -2060,7 +2109,6 @@ def warm():
 # (LAMP_STORE_FILE). Without either, personal links are off and the page uses plain links.
 
 import secrets
-import threading
 
 ID_RE = re.compile(r"^[A-Za-z0-9]{12}$")
 KEEP = 400 * 86400  # a saved wallpaper is forgotten after ~13 months without use
@@ -2119,6 +2167,8 @@ SETTINGS = {
     "theme": _ok_theme,
     "layout": lambda v: v in LAYOUTS or v == "random",
     "photo": lambda v: bool(PHOTO_RE.match(v)),
+    "font": lambda v: v in FONT_CHOICES,
+    "textsize": lambda v: v in ("small", "large"),
     "w": lambda v: v.isdigit() and 600 <= int(v) <= 1600,
     "h": lambda v: v.isdigit() and 1000 <= int(v) <= 3200,
     "tz": lambda v: len(v) < 64 and _valid_tz(v),
@@ -2138,7 +2188,7 @@ SETTINGS = {
     "night": lambda v: v == "1",  # switch to the night version in the evening
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
-LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "widgets", "top", "period", "season",
+LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "widgets", "top", "period", "season",
               "verses", "plan", "cal", "note", "fg", "accent", "bg"]
 
 
