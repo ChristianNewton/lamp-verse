@@ -4,7 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lamp · A verse for your lock screen, every morning</title>
-<meta name="description" content="A free lock screen wallpaper for iPhone and Android that updates every morning with the verse of the day.">
+<meta name="description" content="A free wallpaper that puts the verse of the day on your iPhone, Android, iPad or Mac and updates itself every morning. No ads, no account.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lamp">
+<meta property="og:title" content="Lamp · A verse on your Lock Screen, every morning">
+<meta property="og:description" content="A free wallpaper that puts the verse of the day on your iPhone, Android, iPad or Mac and updates itself every morning. No ads, no account.">
+<meta property="og:url" content="https://lamp.christiannewton.com/">
+<meta property="og:image" content="https://lamp.christiannewton.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Three iPhone Lock Screens showing a Bible verse over photos of dunes, mountains and a forest">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0F1220">
 <meta name="apple-mobile-web-app-title" content="Lamp">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -142,7 +152,9 @@
 
   /* ideas */
   .ideas .rail > button { width: 120px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; color: var(--muted); font-size: 14px; }
-  .ideas img { width: 100%; aspect-ratio: 1206 / 2622; object-fit: cover; border-radius: 14px; display: block; margin-bottom: 8px;
+  .ideas .rail[data-shape=square] > button { width: 180px; }
+  .ideas .rail[data-shape=wide] > button { width: 240px; }
+  .ideas img { width: 100%; aspect-ratio: var(--idea-ratio, 1206 / 2622); object-fit: cover; border-radius: 14px; display: block; margin-bottom: 8px;
                background: var(--raised); }
   .ideas button:hover img { outline: 2px solid var(--edge); outline-offset: 2px; }
   .ideas button:focus-visible { outline: none; }
@@ -934,6 +946,8 @@
   // The saved wallpaper keeps the phone's size; an iPad or Mac gets the same look at its own size
   // from /w/<id>/<WxH>, so picking one here never changes what the phone shows.
   let phoneSize = "1206x2622";
+  const ideaImgs = [];  // the idea pictures, resized to the device's shape by sizeIdeas()
+  let ideaSize = "";
   let phoneOs = "iphone";    // whether that phone is an iPhone or an Android (Android pictures sit lower)
   let phoneOpt = null;       // the exact phone option last chosen, for the device pills
   const detectedOpt = {};    // per kind (iphone, android, ipad, mac): the option that matches this device's screen
@@ -1048,6 +1062,7 @@
     modelHint();
     renderSetup();
     if (!onPhone) queueQR();
+    if (ideaImgs.length) sizeIdeas();
     if (ready && wid) queueSave();
     credit();
   }
@@ -1127,6 +1142,18 @@
     { l: "framed", t: "lake" }, { l: "orbit", t: "pines" }, { l: "elegant", t: "peaks" },
     { l: "sideways", t: "dark" }, { l: "lettered", t: "dunes" }, { l: "bold", t: "woods" },
   ];
+  // idea pictures in the shape of the chosen device (tall phone, square iPad, wide Mac), redrawn when it changes
+  function sizeIdeas() {
+    const [w, h] = $("model").value.split("x").map(Number);
+    const k = Math.sqrt(600 * 1304 / (w * h));  // about the same number of pixels as a phone thumbnail
+    const size = `${Math.round(w * k)}x${Math.round(h * k)}`;
+    if (size === ideaSize) return;
+    ideaSize = size;
+    const g = $("gallery");
+    g.style.setProperty("--idea-ratio", `${w} / ${h}`);
+    g.dataset.shape = w > h * 1.2 ? "wide" : w > h * 0.8 ? "square" : "tall";
+    for (const [img, opts] of ideaImgs) img.src = link({ ...opts, size });
+  }
   for (const idea of IDEAS) {
     const opts = { layout: idea.l, theme: idea.t, cal: idea.cal || [], week: !!idea.week, season: !!idea.season };
     const b = document.createElement("button");
@@ -1134,7 +1161,7 @@
     const img = new Image();
     img.loading = "lazy";
     img.alt = "";
-    img.src = link({ ...opts, size: "600x1304" });
+    ideaImgs.push([img, opts]);
     b.append(img, idea.name || `${LAYOUTS[idea.l]}, ${cap(idea.t)}`);
     b.onclick = () => {
       layout = idea.l; theme = idea.t;
@@ -1146,6 +1173,7 @@
     };
     $("gallery").appendChild(b);
   }
+  sizeIdeas();
 
   // ---- saved wallpapers
   function settingsNow() {

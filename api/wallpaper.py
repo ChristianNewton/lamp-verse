@@ -1466,8 +1466,10 @@ def _lay_collage(dr, text, ref, w, box):
         t = _text_tile(s_text, _font(name, s, weight), s * tr_em)
         return t.crop(t.getbbox() or (0, 0, 1, 1))
 
-    for target in (12, 14, 16, 19, 22, 26, 30):
-        for scale in (1.0, 0.9, 0.8, 0.7):
+    tries = [(t, sc) for t in (12, 14, 16, 19, 22, 26, 30) for sc in (1.0, 0.9, 0.8, 0.7)]
+    tries += [(30, sc) for sc in (0.62, 0.55, 0.48, 0.42)]  # very long verses: keep shrinking until it fits
+    for target, scale in tries:
+        if True:
             inner = (x1 - x0) * 1.06 * scale
             rows, k = [], 0
             for lead, body, is_key in plan(target):
@@ -1507,8 +1509,6 @@ def _lay_collage(dr, text, ref, w, box):
             block_h = sum(heights) + gap * (len(rows) - 1) + int(rs * 2.2) + rs
             if block_h <= max_h:
                 break
-        if block_h <= max_h:
-            break
 
     ops, y = [], 0
     for (t, side, flat, fill), rh in zip(rows, heights):
@@ -1691,7 +1691,8 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
             dx = spots.get(place, dx)
     margin = int(w * 0.11)
     dr = ImageDraw.Draw(img)
-    band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series)
+    band_left = w * 0.10 if layout in LEFT_LAYOUTS else None  # match the verse's left edge
+    band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series, band_left)
                     if (extras or note or period_week or series) else ([], 0))
     # The calendar ends well above the bottom: iOS shows notifications (and "No Older Notifications")
     # in the lower quarter of the Lock Screen, above the flashlight and camera buttons.
@@ -1711,7 +1712,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     if textsize in ("small", "large"):  # scale the drawn verse about its center
         size = int(size * _scale_text(masks, w, box, 0.84 if textsize == "small" else 1.2))
     if band:
-        _draw_ops(masks, band, band_y)
+        _place_band(masks, band, w, h, int(h * top), band_y, layout)
     if dx:  # move the column into the middle of the wide picture
         for k, m in masks.items():
             wide = Image.new("L", (full_w, h), 0)
@@ -1728,6 +1729,41 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
 
     return _encode(img, theme in arts)
+
+
+def _ink(masks):
+    """The box around everything drawn in these masks, or None."""
+    boxes = [b for b in (m.getbbox() for m in masks.values()) if b]
+    if not boxes:
+        return None
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def _place_band(masks, band, w, h, top_y, band_y, layout):
+    """Draw the calendar band a fixed distance under the verse's actual ink, whatever the layout, and
+    move the verse so the pair sits centered between the top of the text area and where the band used to
+    end (Quiet keeps them low). Layouts measure their blocks differently; the ink is what the eye sees."""
+    bm = {k: Image.new("L", (w, h), 0) for k in masks}
+    _draw_ops(bm, band, 0)
+    v, b = _ink(masks), _ink(bm)
+    if not v or not b:
+        _draw_ops(masks, band, band_y)
+        return
+    gap = int(w * 0.08)
+    vh, bh = v[3] - v[1], b[3] - b[1]
+    lo, hi = top_y, band_y + b[3]
+    group = vh + gap + bh
+    if layout == "quiet" or group > hi - lo:
+        g_top = hi - group
+    else:
+        g_top = lo + (hi - lo - group) // 2
+    g_top = max(g_top, int(h * 0.2))  # never up into the clock
+    dy = int(g_top - v[1])
+    for k, m in masks.items():
+        moved = Image.new("L", (w, h), 0)
+        moved.paste(m, (0, dy))
+        masks[k] = moved
+    _draw_ops(masks, band, g_top + vh + gap - b[1])
 
 
 def _calm_spot(img, spots, col_w):
@@ -1888,10 +1924,18 @@ def countdown_label(d):
     return ""
 
 
-def _band(dr, w, h, d, extras, note, period_week, series=""):
+LEFT_LAYOUTS = ("quiet", "editorial")  # left-aligned layouts: the calendar lines up under them
+
+
+def _band(dr, w, h, d, extras, note, period_week, series="", left=None):
     """Ops for the calendar band under the verse (absolute positions measured from its top), and its
-    height. Each extra is small and quiet so the verse stays the main thing."""
+    height. Each extra is small and quiet so the verse stays the main thing. With `left`, everything
+    starts at that x instead of being centered, to sit under a left-aligned layout like Quiet."""
     ops, y = [], 0
+
+    def start(span, pad=0):
+        """x of the first item of a row `span` wide (item centers), padded by `pad` when left-aligned."""
+        return left + pad if left is not None else w / 2 - span / 2
     cs = max(14, int(w * 0.026))  # caption size
     cap = _font("sans", cs, "SemiBold")
     tr = cs * 0.22
@@ -1900,13 +1944,13 @@ def _band(dr, w, h, d, extras, note, period_week, series=""):
         nonlocal y
         if y:
             y += int(cs * 1.1)
-        _text(ops, y, s.upper(), cap, fill, tr)
+        _text(ops, y, s.upper(), cap, fill, tr, x=left)
         y += cs
 
     def marks(n, lit, r, gap):
         nonlocal y
         y += int(cs * 0.9)
-        x0 = w / 2 - (n - 1) * gap / 2
+        x0 = start((n - 1) * gap, r)
         for i in range(n):
             ops.append({"k": "dot", "cx": x0 + i * gap, "cy": y + r, "r": r, "fill": "accent" if i < lit else "sub",
                         "a": 255 if i < lit else 90})
@@ -1928,7 +1972,7 @@ def _band(dr, w, h, d, extras, note, period_week, series=""):
             y += int(cs * 1.1)
         days, today_i = "SMTWTFS", (d.weekday() + 1) % 7
         gap = cs * 1.9
-        x0 = w / 2 - 3 * gap
+        x0 = start(6 * gap, cs * 0.45)
         for i, ch in enumerate(days):
             f = _font("sans", cs, "Bold" if i == today_i else "Regular")
             cw = _tw(dr, ch, f)
@@ -1939,15 +1983,16 @@ def _band(dr, w, h, d, extras, note, period_week, series=""):
         caption("Today's reading · " + label)
         y += int(cs * 0.8)
         bw = w * 0.42
-        ops.append({"k": "bar", "box": (w / 2 - bw / 2, y, w / 2 + bw / 2, y + cs * 0.22), "fill": "sub", "a": 80})
-        ops.append({"k": "bar", "box": (w / 2 - bw / 2, y, w / 2 - bw / 2 + bw * done, y + cs * 0.22), "fill": "accent"})
+        bx = start(bw)
+        ops.append({"k": "bar", "box": (bx, y, bx + bw, y + cs * 0.22), "fill": "sub", "a": 80})
+        ops.append({"k": "bar", "box": (bx, y, bx + bw * done, y + cs * 0.22), "fill": "accent"})
         y += int(cs * 0.22)
     if "month" in extras:  # a minimal month: name, S M T W T F S, the dates; past faded, today marked
         if y:
             y += int(cs * 1.4)
         caption(d.strftime("%B"), "main")
         cell, row = cs * 2.3, cs * 1.95
-        x0 = w / 2 - 3 * cell
+        x0 = start(6 * cell, cs * 0.6)
         y += int(cs * 1.2)
         for i, ch in enumerate("SMTWTFS"):
             f = _font("sans", int(cs * 0.85), "SemiBold")
@@ -1980,7 +2025,7 @@ def _band(dr, w, h, d, extras, note, period_week, series=""):
                      else f"{sun.strftime('%b')} {sun.day} – {sat.strftime('%b')} {sat.day}")
         caption(rng_label, "main")
         cell = cs * 2.6
-        x0 = w / 2 - 3 * cell
+        x0 = start(6 * cell, cs * 0.75)
         y += int(cs * 1.2)
         lf = _font("sans", int(cs * 0.85), "SemiBold")
         for i, ch in enumerate("SMTWTFS"):
@@ -2005,7 +2050,7 @@ def _band(dr, w, h, d, extras, note, period_week, series=""):
             y += int(cs * 1.4)
         gap = w * 0.58 / 30
         r = gap * 0.28
-        x0 = w / 2 - 15 * gap
+        x0 = start(30 * gap, r)
         for m in range(12):
             nd = ((date(d.year + (m == 11), m % 12 + 2, 1) if m < 11 else date(d.year + 1, 1, 1)) - date(d.year, m + 1, 1)).days
             for day_i in range(nd):
@@ -2015,14 +2060,14 @@ def _band(dr, w, h, d, extras, note, period_week, series=""):
                             "r": r * (1.7 if cur == d else 1), "fill": "accent" if cur == d else ("main" if past else "sub"),
                             "a": 255 if cur == d else (200 if past else 70)})
         y += int(12 * gap)
-        left = (date(d.year, 12, 31) - d).days
-        caption(f"Day {d.timetuple().tm_yday} · {left} to go")
+        to_go = (date(d.year, 12, 31) - d).days
+        caption(f"Day {d.timetuple().tm_yday} · {to_go} to go")
     if note:
         if y:
             y += int(cs * 1.5)
         nf = _font("verse", int(cs * 1.25), "Italic") if False else _font("display-italic", int(cs * 1.3))
         for line in _wrap_t(dr, note, nf, w * 0.7)[:2]:
-            _text(ops, y, line, nf, "main")
+            _text(ops, y, line, nf, "main", x=left)
             y += int(cs * 1.7)
         y -= int(cs * 0.4)
     return ops, y

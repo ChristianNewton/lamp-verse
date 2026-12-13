@@ -1,0 +1,89 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Lamp: a free Lock Screen / desktop wallpaper (iPhone first; Android, iPad and Mac supported) showing the
+YouVersion verse of the day, refreshed each morning by an iOS Shortcut automation. Live at
+lamp.christiannewton.com; Vercel deploys every push to `main`. The README is the user-facing reference
+for URL parameters, env vars, the Shortcut's exact actions and setup; keep it in sync with behavior changes.
+
+## Commands
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Pillow, numpy
+.venv/bin/python dev.py                                              # http://localhost:8000
+```
+
+- `dev.py` serves `public/`, mirrors the `vercel.json` rewrites (including `/w/<id>/<WxH>[/home]`), and with
+  no `YVP_APP_KEY` fakes the YouVersion API (NIV, CSB, KJV sample data). `LAMP_FAKE_UNLICENSED=111`
+  simulates an unlicensed NIV, `LAMP_FAKE_429=1` simulates a rate limit. Personal links save to
+  `.lamp-store.json` instead of Redis. **When `vercel.json` gets a new rewrite, add it to `dev.py` too.**
+- There is no test suite or linter. Changes are checked by rendering directly:
+  ```bash
+  .venv/bin/python -c "import sys; sys.path.insert(0,'api'); import wallpaper as W; \
+    open('/tmp/x.png','wb').write(W.render('Jesus wept.','John 11:35', theme='peaks', layout='quiet', extras=['month']))"
+  ```
+  After touching layouts or the render pipeline, sweep every `W.LAYOUTS` × short/medium/long verse ×
+  calendar extras × sizes `(1206,2622)` phone, `(2752,2752)` iPad, `(3024,1964)` Mac, and look at a contact
+  sheet, not just "no exceptions".
+
+## Architecture
+
+Two deployables: a static page and one Python serverless function.
+
+- **`api/wallpaper.py`** (one large module, `class handler` at the bottom) answers every dynamic route via
+  query flags that `vercel.json` rewrites map onto: `/verse.png`, `/home.png`, `/versions.json`,
+  `/status.json`, `/themes.json`, `/history.json`, `/verse.json`, `/w/<id>…`, `/save`, `/photo`, `/qr.png`,
+  `/warm` (daily cron). `fonts/` and `backgrounds/` are bundled via `includeFiles`.
+- **`public/index.html`**: the whole site in one file (inline CSS/JS, no build step). It builds wallpaper
+  links with `link()`, autosaves settings to a personal `/w/<id>`, and shows per-device setup steps.
+  `public/history.html` is the past-verses album; `public/shortcut.json` holds the Shortcut's iCloud link and
+  version number (bump both when shipping a new Shortcut, see README).
+
+### Verse fetching and caching
+YouVersion is rate-limited, so each day's verse is fetched once and shared: `/verse.json?date=&version=` is
+CDN-cached for a year and every render reads through it (`_host()`; no CDN locally). A shared Redis cache
+(`_shared`) and a shared 429 cooldown (`_cooldown`, `_cool_shared`) stop instances from hammering the API;
+while cooling down, `FALLBACK_VERSES` (NIV wording) are drawn and cached briefly. Translations are matched
+by abbreviation against what the key is licensed for (`resolve`, `available_versions`).
+
+### Personal links
+`SETTINGS` is the whitelist/validator for saved options and `LINK_ORDER` the canonical query order; a new
+URL option must be added to both, plus `link()` in `index.html`. `/w/<id>` redirects to the CDN-cached
+`/verse.png` for those settings; `personal(wid, what, base, size)` overrides `w`/`h` for `/w/<id>/<WxH>` (iPad/Mac).
+Storage is Upstash Redis REST (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`), else `LAMP_STORE_FILE`.
+
+### Render pipeline (`render()`)
+1. Background: plain theme, a photo style (`PHOTOS`), an uploaded photo, or legacy drawn `ART`/`SEASONAL`.
+   Every image in `backgrounds/` or `backgrounds/<group>/` automatically becomes a style named after its file
+   (names must be unique across folders; the folder is its group in the site's "All styles" grid). Credit each
+   one in `backgrounds/CREDITS.md`.
+2. Accent color: `_accent_for` derives it from the photo; plain styles rotate `ACCENTS_DARK`/`ACCENTS_LIGHT` daily.
+3. Layout: each `_lay_*(dr, text, ref, w, box)` in `LAYOUTS` returns `(ops, block_h, size)`: a list of draw ops
+   (`text`, `tile`, `rule`, `dot`, `bar`, `arc`, `sparkle`…) with y relative to the block, each filling one
+   of three masks: `main`, `sub`, `accent` (accent is painted with a gradient). `_draw_ops` rasterizes them.
+   Layouts must fit `box`; shrink rather than overflow.
+4. Calendar band (`_band`, the `cal` extras plus note/series): built separately, then `_place_band` puts it a
+   fixed gap under the verse's measured ink and centers the pair (Quiet stays low). Layouts in `LEFT_LAYOUTS`
+   get a left-aligned band.
+5. Wide or square canvases (`w > h*0.62`) draw in a phone-shaped column, then paste it at `dx`; on a Mac
+   (`w > h*1.2`) `place` = left/center/right, or `auto` picks the calmest side (`_calm_spot`).
+6. `random` theme/layout use `_daily()`: a shuffled deck per cycle that never repeats yesterday.
+
+### Page conventions (`index.html`)
+`BASIC_THEMES`/`BASIC_LAYOUTS` are what the main rows show; `RETIRED` hides legacy drawn styles from pickers
+(old links still render). `device()`/`otherDevice()` distinguish phone vs iPad/Mac; the saved wallpaper keeps
+the phone size (`phoneSize`) and other devices use `/w/<id>/<WxH>`. `IDEAS` is the "Start from an idea" gallery.
+
+## Project rules
+
+- Never commit secrets: the YouVersion key lives only in Vercel's `YVP_APP_KEY`.
+- Commit and push only when asked.
+- Photo and art styles must be real photographs or human-made art with a free license (Unsplash License,
+  excluding Unsplash+; museum CC0/public domain). No AI-generated or computer-drawn backgrounds.
+- No Awake AZ branding or logos (the `awakeaz` plan is verses only). Don't use YouVersion's name or logo
+  beyond the attribution already in the footer.
+- Keep it simple, free, no ads, no accounts. iPhone first; Android must keep working.
+- Downloads (assets, packages) need the user's OK first.
