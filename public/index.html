@@ -318,6 +318,12 @@
           <div class="under"><button class="link-btn" id="more-layouts" type="button" aria-expanded="false">More layouts</button></div>
         </div>
 
+        <div class="field" id="version-field" hidden>
+          <span class="label" id="version-label">Translation</span>
+          <div class="pills" id="versions" role="group" aria-labelledby="version-label"></div>
+          <select id="version" hidden aria-hidden="true" tabindex="-1"></select>
+        </div>
+
         <div class="field ideas">
           <span class="label">Or start from an idea <small>· with calendars and seasons</small></span>
           <div class="rail" id="gallery"></div>
@@ -334,10 +340,6 @@
           <div class="group">
             <h3>Words</h3>
             <div class="grid2">
-              <div id="version-field" hidden>
-                <label class="label" for="version">Translation</label>
-                <select id="version"></select>
-              </div>
               <div>
                 <label class="label" for="source">Verses</label>
                 <select id="source">
@@ -744,6 +746,11 @@
     for (const v of list) {
       const name = v.abbreviation && v.title ? `${v.title} (${v.abbreviation})` : (v.title || v.abbreviation || v.id);
       $("version").add(new Option(name, v.id));
+      const b = document.createElement("button");
+      b.type = "button"; b.dataset.v = v.id; b.title = v.title || "";
+      b.textContent = v.abbreviation || v.title || v.id;
+      b.onclick = () => { $("version").value = v.id; update(); };
+      $("versions").appendChild(b);
     }
     if (pendingVersion && list.some(v => v.id === pendingVersion)) $("version").value = pendingVersion;
     $("version-field").hidden = list.length < 2;
@@ -823,6 +830,7 @@
   function update() {
     document.querySelectorAll(".swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.theme === theme));
     document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed", b.dataset.l === layout));
+    document.querySelectorAll("#versions button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === $("version").value));
     document.querySelectorAll(".extra[aria-pressed=true]").forEach(b => (b.hidden = false));  // keep the chosen one visible
     const url = link();
     $("url").value = url;
