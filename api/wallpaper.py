@@ -1401,7 +1401,7 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
-           period_week=False, bottom=0.86, series=""):
+           period_week=False, bottom=0.86, series="", band_bottom=0.74):
     if night and theme in NIGHT_OF:  # light styles swap to a dark one; others are dimmed below
         theme = NIGHT_OF[theme]
         bg = fg = None
@@ -1439,7 +1439,9 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     dr = ImageDraw.Draw(img)
     band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series)
                     if (extras or note or period_week or series) else ([], 0))
-    band_y = int(h * bottom) - band_h
+    # The calendar ends well above the bottom: iOS shows notifications (and "No Older Notifications")
+    # in the lower quarter of the Lock Screen, above the flashlight and camera buttons.
+    band_y = int(h * min(bottom, band_bottom)) - band_h
     box_bottom = band_y - int(w * 0.07) if band else int(h * bottom)  # clear of the clock and bottom buttons
     box = (margin, int(h * top), w - margin, box_bottom)
     lay = LAYOUTS.get(layout, _lay_classic)
@@ -1879,7 +1881,7 @@ def build(qs):
     top = _num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float)
     size = dict(w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3200), top=top)
     if q.get("format") == "story":  # for sharing: Instagram/Facebook story size, no clock to clear
-        size = dict(w=1080, h=1920, top=0.10, bottom=0.90)
+        size = dict(w=1080, h=1920, top=0.10, bottom=0.90, band_bottom=0.90)
     cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "dots", "season", "countdown", "reading", "week"))
     note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
     opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night",
