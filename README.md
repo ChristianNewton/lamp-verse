@@ -156,14 +156,17 @@ gets the link as its input and keeps it. Nothing is copied or pasted.
    (Using Shortcut Input adds **Receive Any input from Nowhere** at the top; set **If there's no
    input** to **Continue**.) Reading URLs out of the file, not the file itself, means an empty or
    stray file can't reach **Get Contents of URL**.
-3. **Get Contents of URL** `Link` → **Set Wallpaper Photo**: Lock Screen, with **Show Preview** and
-   **Crop to Subject** off.
-4. **Text** `Link/home` → **Get Contents of URL** → **Set Wallpaper Photo**: Home Screen (same switches off).
+3. **Get Wallpaper** set to the **Current** wallpaper. Then **Get Contents of URL** `Link` →
+   **Set Wallpaper Photo**: Lock Screen, with its **Wallpaper** field set to the **Wallpaper** variable
+   from Get Wallpaper (not one picked from your own list, which doesn't exist on anyone else's phone),
+   and **Show Preview** and **Crop to Subject** off.
+4. **Text** `Link/home` → **Get Contents of URL** → **Set Wallpaper Photo**: Home Screen, same Wallpaper variable and switches.
 
 **Set Wallpaper Photo** only works when the current Lock Screen is a **Photos** wallpaper. On Weather,
 Emoji, Astronomy, Color, Photo Shuffle or Apple's own wallpapers iOS says "Unable to set wallpaper photo".
-The fix is a one-time new Lock Screen (hold the Lock Screen → **+** → **Photos** → any photo →
-**Set as Wallpaper Pair**); the page explains this under step 2.
+The fix is a one-time new Lock Screen (hold the Lock Screen → **+** → **Photos** → a photo →
+**Set as Wallpaper Pair**). Step 2 on the page asks about this before **Run Lamp now**, with a
+**Save today's wallpaper** button so that photo is already today's Lamp image.
 
 The morning automation runs it with no input; by then the saved file is there. Personal links never
 change, so the file never needs updating. After changing the Shortcut, share it again: the iCloud link

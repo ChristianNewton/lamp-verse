@@ -79,6 +79,7 @@
             animation: rise 280ms var(--ease); }
   .banner p { margin: 0; flex: 1; font-size: 15px; line-height: 1.4; color: var(--muted); }
   .banner p b { color: var(--ink); font-weight: 600; }
+  .banner .btn.wait { opacity: .45; cursor: default; }
   .banner .btn { width: auto; min-width: 0; min-height: 44px; padding: 0 16px; font-size: 16px; flex: none; }
   .banner .x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--muted);
                display: grid; place-items: center; cursor: pointer; }
@@ -199,6 +200,8 @@
                          text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--edge); font-size: 15px; }
   details.fix[open] > summary { margin-bottom: 8px; }
   details.fix > p { margin-bottom: 12px; }
+  .taps .btn-2 { background: var(--active); }
+  .tap-note { margin-top: 6px; color: var(--muted); font-size: 15px; }
   .taps { list-style: none; margin: 0; padding: 0; border-radius: 12px; background: var(--raised); }
   .taps li { padding: 12px 16px; display: flex; gap: 12px; align-items: baseline; }
   .taps li + li { border-top: 1px solid var(--hair); }
@@ -473,20 +476,22 @@
                 <li data-step="run">
                   <h3>Run it once</h3>
                   <div class="body">
-                    <a class="btn" id="run-lamp" href="#">Run Lamp now</a>
-                    <p>This hands Lamp your wallpaper link and runs it. Allow it to set your wallpaper when asked;
-                      today's verse appears on your Lock Screen. Then come back here.</p>
-                    <details class="fix">
-                      <summary>Says “Unable to set wallpaper photo”?</summary>
-                      <p>Lamp can only replace a <b>photo</b> Lock Screen, not Weather, Emoji, Astronomy, Color,
-                        Photo Shuffle or Apple's own wallpapers. Make a photo one first:</p>
+                    <details class="fix" id="photo-check">
+                      <summary>First: is your Lock Screen a photo?</summary>
+                      <p>Lamp can only replace a <b>photo</b> Lock Screen. If yours is Weather, Emoji, Astronomy, Color,
+                        Photo Shuffle or one of Apple's wallpapers, make a photo one with today's verse first:</p>
                       <ol class="taps">
-                        <li><span>1</span><div>Touch and hold your Lock Screen, then tap <b>+</b></div></li>
-                        <li><span>2</span><div>Tap <b>Photos</b> and pick any photo</div></li>
-                        <li><span>3</span><div>Tap <b>Add</b>, then <b>Set as Wallpaper Pair</b></div></li>
-                        <li><span>4</span><div>Come back and tap <b>Run Lamp now</b> again</div></li>
+                        <li><span>1</span><div><button class="btn-2" type="button" id="save-today">Save today's wallpaper</button>
+                          <div class="tap-note">Then tap <b>Save Image</b>.</div></div></li>
+                        <li><span>2</span><div>Touch and hold your Lock Screen, then tap <b>+</b></div></li>
+                        <li><span>3</span><div>Tap <b>Photos</b> and pick the picture you just saved</div></li>
+                        <li><span>4</span><div>Tap <b>Add</b>, then <b>Set as Wallpaper Pair</b>, and come back here</div></li>
                       </ol>
                     </details>
+                    <a class="btn" id="run-lamp" href="#">Run Lamp now</a>
+                    <p>This hands Lamp your wallpaper link and runs it. Allow it to set your wallpaper when asked.
+                      Lamp changes whichever Lock Screen is showing when it runs, so keep this one selected.
+                      If iPhone says <b>Unable to set wallpaper photo</b>, do the photo step above, then run it again.</p>
                     <button class="btn-2" type="button" data-done="run">It worked</button>
                   </div>
                 </li>
@@ -496,7 +501,7 @@
                     <p>iPhone asks you to turn this on yourself. In Shortcuts:</p>
                     <ol class="taps">
                       <li><span>1</span><div>Tap <b>Automation</b>, then <b>+</b></div></li>
-                      <li><span>2</span><div>Choose <b>Time of Day</b>, like 6:00 AM, and <b>Daily</b></div></li>
+                      <li><span>2</span><div>Choose <b>Time of Day</b>, like 7:00 AM (after Sleep Focus ends), and <b>Daily</b></div></li>
                       <li class="key"><span>3</span><div>Choose <b>Run Immediately</b>, so it doesn't wait for you</div></li>
                       <li><span>4</span><div>Tap <b>Next</b> and pick <b>Lamp</b></div></li>
                       <li class="night-one" hidden><span>5</span><div>For the evening version, add one more: <b>Sunset</b>, <b>Run Immediately</b>, <b>Lamp</b></div></li>
@@ -595,7 +600,7 @@
 
 <script>
   // The iCloud link of the shared Lamp Shortcut (shows "Add Lamp to my iPhone").
-  const SHORTCUT_URL = "https://www.icloud.com/shortcuts/77b2c6defb6648f3b206b4fcbd2cd0e3";
+  const SHORTCUT_URL = "https://www.icloud.com/shortcuts/30f11fc1b2f54ece9f38478d3d2f0b58";
 
   // [swatch background (CSS), clock color on the preview]. Art styles are drawn fresh each day on the server.
   const THEMES = {
@@ -817,16 +822,18 @@
     };
   }
 
-  // share a story-sized image of today's verse: the share sheet where supported, otherwise open it
-  $("share").onclick = async () => {
-    const u = link({ format: "story" });
+  // share an image of today's verse: the share sheet where supported (iPhone: "Save Image"), otherwise open it
+  async function shareImage(u, name) {
     try {
       const blob = await (await fetch(u)).blob();
-      const file = new File([blob], "lamp-verse." + (blob.type === "image/png" ? "png" : "jpg"), { type: blob.type });
+      const file = new File([blob], name + (blob.type === "image/png" ? ".png" : ".jpg"), { type: blob.type });
       if (navigator.canShare && navigator.canShare({ files: [file] })) return await navigator.share({ files: [file] });
     } catch (e) { if (e.name === "AbortError") return; }
     window.open(u, "_blank");
-  };
+  }
+  $("share").onclick = () => shareImage(link({ format: "story" }), "lamp-verse");
+  // a photo Lock Screen to start from, already showing today's verse
+  $("save-today").onclick = () => shareImage(link(), "lamp-wallpaper");
 
   const CHECK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
   function copied(b, label = "Copy") {
@@ -905,21 +912,30 @@
 
   let saveTimer, lastSaved = "", booted = false;
 
-  // A saved change reaches the phone the next time Lamp runs (tomorrow morning). Offer to run it now.
-  function offerUpdate() {
-    const iphone = onPhone && !isAndroid();
-    if (iphone && !getProgress().add) return;  // still setting up: the checklist covers it
-    if (isAndroid()) $("update-text").innerHTML = "<b>Saved.</b> Your phone gets the new look at its next run. To see it now, run Lamp in MacroDroid.";
-    else if (iphone) $("update-text").innerHTML = "<b>Saved.</b> Your new look arrives tomorrow morning.";
-    else $("update-text").innerHTML = "<b>Saved.</b> Your phone gets the new look tomorrow morning. To see it now, tap <b>Lamp</b> in Shortcuts on your iPhone.";
+  // Any change to the wallpaper reaches the phone the next time Lamp runs (tomorrow morning).
+  // The banner appears as soon as something changes, and "Update now" turns on once it's saved.
+  function offerUpdate(saved) {
+    const iphone = onPhone && !isAndroid(), p = getProgress();
+    if (iphone && Object.keys(p).length && !p.add) return;  // mid-setup, before the Shortcut is added
+    const lead = saved ? "<b>Saved.</b> " : "<b>Saving…</b> ";
+    if (isAndroid()) $("update-text").innerHTML = lead + "Your phone gets the new look at its next run. To see it now, run Lamp in MacroDroid.";
+    else if (iphone) $("update-text").innerHTML = lead + "Your phone gets the new look tomorrow morning, or now.";
+    else $("update-text").innerHTML = lead + "Your phone gets the new look tomorrow morning. To see it now, tap <b>Lamp</b> in Shortcuts on your iPhone.";
     $("update-now").hidden = !iphone || !SHORTCUT_URL;
+    $("update-now").classList.toggle("wait", !saved);
+    $("update-now").setAttribute("aria-disabled", !saved);
     $("update-now").href = runUrl(myLink());
-    $("update-banner").hidden = false;
-    document.body.classList.add("has-banner");
+    if ($("update-banner").hidden) {
+      $("update-banner").hidden = false;
+      document.body.classList.add("has-banner");
+    }
   }
   function hideUpdate() { $("update-banner").hidden = true; document.body.classList.remove("has-banner"); }
   $("update-close").onclick = hideUpdate;
-  $("update-now").onclick = () => setTimeout(hideUpdate, 300);
+  $("update-now").onclick = (e) => {
+    if ($("update-now").classList.contains("wait")) return e.preventDefault();  // not saved yet
+    setTimeout(hideUpdate, 300);
+  };
   async function saveNow(create) {
     const r = await fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: create ? undefined : wid, settings: settingsNow() }) });
@@ -941,9 +957,10 @@
     saveState("Saving…", false);
     clearTimeout(saveTimer);
     const byVisitor = booted;  // not the automatic resize when the page first opens on a phone
+    if (byVisitor) offerUpdate(false);
     saveTimer = setTimeout(() => saveNow(false)
-      .then(() => { saveState("Saved"); if (byVisitor) offerUpdate(); })
-      .catch(() => saveState("Couldn't save just now. Your next change will try again", false)), 700);
+      .then(() => { saveState("Saved"); if (byVisitor) offerUpdate(true); })
+      .catch(() => { saveState("Couldn't save just now. Your next change will try again", false); if (byVisitor) hideUpdate(); }), 700);
   }
   function forget() { wid = ""; localStorage.removeItem("lampId"); setProgress({}); saveState(""); update(); }
   // a link to hand out: the personal one (made now if needed) when saving is on, else the plain one
