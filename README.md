@@ -123,7 +123,7 @@ as before.
 | `POST /save` | `{"id": optional, "settings": {...}}` → `{"id", "link", "edit"}`. Only known options with valid values are kept; 40 saves a minute per IP |
 | `/w/<id>` | the Lock Screen image (a redirect to the shared, CDN-cached `/verse.png` for those settings). With night on, the dimmed version after 4 pm |
 | `/w/<id>/home` | the matching Home Screen image (the same background, softened, no text) |
-| `/w/<id>/<W>x<H>` | the same look at another size, for an iPad (`2752x2752`: square, so it fits when the iPad turns) or a Mac (`3024x1964`); `/w/<id>/<W>x<H>/home` too. Wide and square pictures set the verse in a phone-shaped column in the middle |
+| `/w/<id>/<W>x<H>` | the same look at another size, for an iPad (`2752x2752`: square, so it fits when the iPad turns) or a Mac (`3024x1964`); `/w/<id>/<W>x<H>/home` too. Wide and square pictures set the verse in a phone-shaped column; on a Mac, `place=left`, `center` or `right` sets where, and without it Lamp picks the calmest part of the photo |
 | `/w/<id>.json` | the saved settings and links (the page uses this to edit) |
 | `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |

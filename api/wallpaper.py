@@ -54,7 +54,7 @@ from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import ImageStat, Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 API = "https://api.youversion.com/v1"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1626,7 +1626,7 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
            period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, font=None,
-           textsize=None):
+           textsize=None, place="auto"):
     arts = ART
     if photo:  # the visitor's own photo, centered
         theme = "_photo"
@@ -1669,6 +1669,11 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     if w > h * 0.62:
         w = int(h * 0.62)
         dx = (full_w - w) // 2
+        if full_w > h * 1.2:  # a Mac: room to set the column at either side too
+            spots = {"left": int(full_w * 0.06), "center": dx, "right": full_w - w - int(full_w * 0.06)}
+            if place == "auto":
+                place = _calm_spot(img, spots, w) if theme in arts else "center"
+            dx = spots.get(place, dx)
     margin = int(w * 0.11)
     dr = ImageDraw.Draw(img)
     band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series)
@@ -1708,6 +1713,23 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
 
     return _encode(img, theme in arts)
+
+
+def _calm_spot(img, spots, col_w):
+    """Where a Mac's verse sits on a photo: the left, middle or right column with the least going on
+    where the text goes (light-to-dark swings and fine detail), so it lands on sky, sand or a plain
+    wall rather than across a tree or a bright edge. The middle wins unless a side is clearly calmer."""
+    W, H = img.size
+    k = 200 / W
+    small = img.convert("L").resize((200, max(1, int(H * k))))
+    edges = small.filter(ImageFilter.FIND_EDGES)
+    def busy(x):
+        box = (int(x * k), int(small.height * 0.22), int((x + col_w) * k), int(small.height * 0.78))
+        st = ImageStat.Stat(small.crop(box))
+        return st.stddev[0] + 1.5 * ImageStat.Stat(edges.crop(box)).mean[0]
+    scores = {name: busy(x) for name, x in spots.items()}
+    side = min(("left", "right"), key=scores.get)
+    return side if scores[side] < scores["center"] * 0.85 else "center"
 
 
 # Accent colors for plain styles, one picked per day so Sideways, Orbit and the rest aren't always the
@@ -2247,6 +2269,7 @@ def build(qs):
     opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo,
                 font=q.get("font") if q.get("font") in FONT_CHOICES else None,
                 textsize=q.get("textsize") if q.get("textsize") in ("small", "large") else None,
+                place=q.get("place") if q.get("place") in ("left", "center", "right") else "auto",
                 extras=cal, note=note, period_week=q.get("period") == "week", **size,
                 bg=q.get("bg") if HEX.match(q.get("bg", "")) else None,
                 fg=q.get("fg") if HEX.match(q.get("fg", "")) else None,
@@ -2443,6 +2466,7 @@ SETTINGS = {
     "photo": lambda v: bool(PHOTO_RE.match(v)),
     "font": lambda v: v in FONT_CHOICES,
     "textsize": lambda v: v in ("small", "large"),
+    "place": lambda v: v in ("left", "center", "right"),
     "w": lambda v: v.isdigit() and 600 <= int(v) <= 1600,
     "h": lambda v: v.isdigit() and 1000 <= int(v) <= 3200,
     "tz": lambda v: len(v) < 64 and _valid_tz(v),
@@ -2462,7 +2486,7 @@ SETTINGS = {
     "night": lambda v: v == "1",  # switch to the night version in the evening
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
-LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "widgets", "top", "period", "season",
+LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "widgets", "top", "period", "season",
               "verses", "plan", "cal", "note", "fg", "accent", "bg"]
 
 
