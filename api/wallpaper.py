@@ -2153,6 +2153,8 @@ def _redis(*cmd):
             db[key] = str(int(db.get(key, "0")) + 1)
         elif op == "EXPIRE":
             return 1
+        elif op == "TTL":
+            return -1 if key in db else -2
         with open(path, "w") as f:
             json.dump(db, f)
         return db.get(key) if op == "INCR" else "OK"
@@ -2220,7 +2222,11 @@ def clean_settings(raw):
 # ---- uploaded photos: stored in the same Redis, keyed by a hash of the (re-encoded) image
 
 PHOTO_RE = re.compile(r"^[a-f0-9]{16}$")
+# Photos are the big things in storage (up to ~500 KB each), so they go once nobody uses them:
+PHOTO_TRY = 3 * 86400    # an upload nobody saved as their wallpaper (tried, then changed their mind)
+PHOTO_KEEP = 60 * 86400  # a saved wallpaper's photo that no phone has fetched for two months
 _photos = {}  # id -> bytes, while the instance is warm
+_photo_kept = {}  # id -> day its expiry was last pushed back, so a warm instance still does it daily
 
 
 def save_photo(raw, ip=""):
@@ -2249,7 +2255,7 @@ def save_photo(raw, ip=""):
     else:
         raise ValueError("photo too detailed to store")
     pid = hashlib.sha1(data).hexdigest()[:16]
-    _redis("SET", f"p:{pid}", base64.b64encode(data).decode(), "EX", KEEP)
+    _redis("SET", f"p:{pid}", base64.b64encode(data).decode(), "EX", PHOTO_TRY)
     _photos[pid] = data
     return pid
 
@@ -2262,11 +2268,27 @@ def load_photo(pid):
         raw = _redis("GET", f"p:{pid}")
         if raw is None:
             return None
-        _redis("EXPIRE", f"p:{pid}", KEEP)  # still in use: keep it
         if len(_photos) > 40:
             _photos.clear()
         _photos[pid] = base64.b64decode(raw)
+    _keep_photo(pid)
     return _photos[pid]
+
+
+def _keep_photo(pid, saved=False):
+    """Push a photo's expiry back, once a day. Drawing a saved wallpaper (a phone fetching it each
+    morning) keeps its photo; previews of an upload nobody saved don't, so those still go after 3 days."""
+    today = int(time.time() // 86400)
+    if not saved and _photo_kept.get(pid) == today:
+        return
+    try:
+        if saved or int(_redis("TTL", f"p:{pid}") or 0) > PHOTO_TRY:
+            _redis("EXPIRE", f"p:{pid}", PHOTO_KEEP)
+        _photo_kept[pid] = today
+        if len(_photo_kept) > 2000:
+            _photo_kept.clear()
+    except Exception:  # noqa: BLE001  (storage hiccup: try again on the next draw)
+        pass
 
 
 def new_id():
@@ -2292,6 +2314,8 @@ def save_settings(raw, wid=None, ip=""):
         else:
             raise RuntimeError("couldn't create an id")
     _redis("SET", f"w:{wid}", json.dumps(settings), "EX", KEEP)
+    if settings.get("photo") and settings.get("theme") == "photo":
+        _keep_photo(settings["photo"], saved=True)  # now someone's wallpaper: keep it
     return wid
 
 

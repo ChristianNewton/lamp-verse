@@ -132,9 +132,11 @@ as before.
 server checks it really is a picture, re-encodes it (dropping location and other metadata) under 500 KB,
 and stores it in the same Redis. It's drawn like the built-in photo styles: centered, with the text
 color picked from its brightness, dimmed at night and softened for the Home Screen. About 500 photos fit
-in Upstash's free 256 MB.
+in Upstash's free 256 MB, so they clean themselves up: an upload nobody saves as their wallpaper goes
+after 3 days, and a saved one goes after 60 days without any phone fetching it (each morning's run
+keeps it). Replaced photos simply age out.
 
-Saved wallpapers and photos expire after 13 months without being used. The id is the only key, like an unlisted
+Saved wallpapers expire after 13 months without being used. The id is the only key, like an unlisted
 link. The page remembers the id on that device, so returning visitors land in edit mode with autosave. It
 also picks the phone model from the screen size, and on a computer offers a QR code that opens the page
 on the phone with the same wallpaper.
