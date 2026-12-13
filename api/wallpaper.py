@@ -72,7 +72,57 @@ THEMES = {
 _cooldown = {"until": 0.0, "why": ""}  # after a 429, don't touch the API again until this time
 
 
+# YouVersion answers are shared through Redis, so the API is asked once for everyone instead of once
+# per server instance and CDN region (Vercel starts many short-lived instances; each used to ask
+# again). A day's verse and a passage's text never change; the list of Bibles barely does.
+def _shared_ttl(path):
+    if "/passages/" in path:
+        return 60 * 86400
+    if path.startswith("/verse-of-the-days/"):
+        return 3 * 86400
+    if path.startswith("/bibles"):
+        return 86400
+    return 0
+
+
+def _shared(op, key, value=None, ttl=0):
+    """Read or write the shared cache; any storage problem just means asking YouVersion."""
+    if not storage_enabled():
+        return None
+    try:
+        if op == "get":
+            raw = _redis("GET", key)
+            return json.loads(raw) if raw else None
+        _redis("SET", key, json.dumps(value), "EX", ttl)
+    except Exception as e:  # noqa: BLE001
+        print("lamp: shared cache unavailable:", repr(e))
+    return None
+
+
 def _get(path, params=None):
+    ttl = _shared_ttl(path)
+    key = "yv:" + path + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
+    if ttl:
+        hit = _shared("get", key)
+        if hit is not None:
+            return hit
+    out = _get_api(path, params)
+    if ttl:
+        _shared("set", key, out, ttl)
+    return out
+
+
+def _cool_shared():
+    """A 429 seen by any instance pauses every instance (else each new one asks again and extends it)."""
+    if time.time() < _cooldown["until"]:
+        return
+    hit = _shared("get", "yv:cooldown")
+    if hit and hit.get("until", 0) > time.time():
+        _cooldown.update(until=hit["until"], why=hit.get("why", "rate limited"))
+
+
+def _get_api(path, params=None):
+    _cool_shared()
     if time.time() < _cooldown["until"]:  # rate limited: fail fast instead of making it worse
         raise RuntimeError(f"cooling down: {_cooldown['why']}")
     key = os.environ.get("YVP_APP_KEY")
@@ -94,6 +144,7 @@ def _get(path, params=None):
             except ValueError:
                 wait = 120
             _cooldown.update(until=time.time() + wait, why=f"HTTP 429 from {path}, retrying after {wait}s")
+            _shared("set", "yv:cooldown", dict(_cooldown), wait)
         raise RuntimeError(f"HTTP {e.code} from {path}: {body}") from None
 
 
