@@ -56,6 +56,10 @@
     {
       "source": "/photo",
       "destination": "/api/wallpaper?upload=1"
+    },
+    {
+      "source": "/update",
+      "destination": "/index.html"
     }
   ],
   "functions": {

@@ -144,7 +144,7 @@ on the phone with the same wallpaper.
 ### 5. The one-tap Shortcut
 
 Build this once on your iPhone, name it **Lamp**, then ⋯ → **Share** → **Copy iCloud Link** and paste the
-link into `SHORTCUT_URL` near the bottom of `public/index.html`. The page shows **Add Lamp to my
+link into `url` in `public/shortcut.json`. The page shows **Add Lamp to my
 iPhone** (opens your Shortcut to add it), then **Run Lamp now**, which opens
 `shortcuts://run-shortcut?name=Lamp&input=text&text=<their /w/ link>`. On that first run the Shortcut
 gets the link as its input and keeps it. Nothing is copied or pasted.
@@ -165,6 +165,17 @@ gets the link as its input and keeps it. Nothing is copied or pasted.
    from Get Wallpaper (not one picked from your own list, which doesn't exist on anyone else's phone),
    and **Show Preview** and **Crop to Subject** off.
 4. **Text** `Link/home` → **Get Contents of URL** → **Set Wallpaper Photo**: Home Screen, same Wallpaper variable and switches.
+5. **Update check** (last, so the wallpaper is already set if it fails): **Get Contents of URL**
+   `https://lamp.christiannewton.com/shortcut.json` → **Get Dictionary Value** `version` → **Get Numbers
+   from Input** (Dictionary Value; without it, **If** only offers "has any value") → **If** Numbers **is
+   greater than** `2` (this Shortcut's own version): **Show Notification** "A new
+   Lamp is ready. Open lamp.christiannewton.com/update to get it."
+
+**Shipping a new Shortcut:** bump the number in step 5 (e.g. to `3`), share it, then in
+`public/shortcut.json` set `version` to the same number, `url` to the new iCloud link and `changes` to
+one line about what's new, and push. Every older copy then shows the notification on its next run, and
+`/update` walks people through replacing it. Their saved link file stays, so nothing else needs redoing.
+The landing page also reads its **Add Lamp** link from `shortcut.json`.
 
 **Set Wallpaper Photo** only works when the current Lock Screen is a **Photos** wallpaper. On Weather,
 Emoji, Astronomy, Color, Photo Shuffle or Apple's own wallpapers iOS says "Unable to set wallpaper photo".
@@ -174,7 +185,7 @@ wallpaper** button so that photo is already today's Lamp image.
 
 The morning automation runs it with no input; by then the saved file is there. Personal links never
 change, so the file never needs updating. After changing the Shortcut, share it again: the iCloud link
-changes, so update `SHORTCUT_URL`.
+changes, so update `public/shortcut.json` (see Shipping a new Shortcut).
 
 Visitors then add one **Time of Day** automation (Daily, Run Immediately, run Lamp), plus a **Sunset**
 one if they want the night version. iOS doesn't let a Shortcut create automations itself, so the page

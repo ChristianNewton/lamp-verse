@@ -69,6 +69,8 @@ class Dev(SimpleHTTPRequestHandler):
                 wid, what = wid[:-5], "json"
             self.path = "/api/wallpaper?" + urllib.parse.urlencode({"wid": wid, "what": what})
             return wallpaper.handler.do_GET(self)
+        if u.path == "/update":  # same rewrite as vercel.json: the landing page, opened at the update steps
+            self.path = "/index.html"
         if u.path == "/qr.png":
             self.path = "/api/wallpaper?qr=1&" + u.query
             return wallpaper.handler.do_GET(self)

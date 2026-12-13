@@ -444,6 +444,19 @@
       <section class="step" id="setup" aria-labelledby="setup-title">
         <h2 id="setup-title"><span class="num">2</span> <span id="setup-heading">Put it on your phone</span></h2>
 
+        <!-- /update: the Shortcut said a newer version is out -->
+        <div class="set" id="update-view" hidden>
+          <p>There's a new version of the Lamp Shortcut. <span id="update-changes"></span></p>
+          <a class="btn" id="get-update" href="#">Get the new Lamp</a>
+          <ol class="taps" style="margin-top:16px">
+            <li><span>1</span><div>Tap <b>Add Shortcut</b>. If it asks, choose <b>Replace</b></div></li>
+            <li><span>2</span><div>That's it. Your wallpaper link and daily automation stay as they are</div></li>
+          </ol>
+          <p class="help">Got <b>Lamp 2</b> instead? Delete the old Lamp, rename Lamp 2 to <b>Lamp</b>, then in
+            <b>Automation</b> open your Lamp automation and pick it again.</p>
+          <div class="under"><button class="link-btn" id="update-done" type="button">Done</button></div>
+        </div>
+
         <!-- after setup: the returning view -->
         <div class="set" id="set-view" hidden>
           <p>Tomorrow's verse arrives on its own each morning. Change your look above any time; there's nothing to redo on your phone.</p>
@@ -604,7 +617,10 @@
 
 <script>
   // The iCloud link of the shared Lamp Shortcut (shows "Add Lamp to my iPhone").
-  const SHORTCUT_URL = "https://www.icloud.com/shortcuts/a14828b2a0ae46a9b56c7576b226ba59";
+  // The iCloud link of the current Lamp Shortcut. public/shortcut.json is the source of truth (the
+  // Shortcut reads its version from there each run); this copy only covers the moment before it loads.
+  let SHORTCUT_URL = "https://www.icloud.com/shortcuts/087ab956c3764babbf8c1a96faa27df0";
+  const updating = location.pathname === "/update";
 
   // [swatch background (CSS), clock color on the preview]. Art styles are drawn fresh each day on the server.
   const THEMES = {
@@ -1017,9 +1033,11 @@
   function renderSetup() {
     const p = getProgress();
     const finished = allDone() && !isAndroid();
-    $("set-view").hidden = !finished;
-    $("setup-flow").hidden = finished;
-    $("setup-heading").textContent = finished ? "You're set" : "Put it on your phone";
+    const upd = updating && !isAndroid();
+    $("update-view").hidden = !upd;
+    $("set-view").hidden = !finished || upd;
+    $("setup-flow").hidden = finished || upd;
+    $("setup-heading").textContent = upd ? "Update Lamp" : finished ? "You're set" : "Put it on your phone";
     $("forget").hidden = !wid;
     const current = STEPS.find(s => !p[s] && !skip(s, p));
     document.querySelectorAll("#checklist > li").forEach(li => {
@@ -1053,6 +1071,18 @@
   // Install: make sure this visitor has a link, then open the shared Shortcut to add it.
   // Run: open the Shortcut with the link as its input (shortcuts://run-shortcut). The Shortcut keeps the
   // link the first time, so nothing is pasted and later changes need nothing on the phone.
+  // the current Shortcut: its link, and what changed (shown on /update)
+  fetch("/shortcut.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(sc => {
+    if (!sc || !sc.url) return;
+    SHORTCUT_URL = sc.url;
+    $("shortcut").href = $("get-update").href = sc.url;
+    $("update-changes").textContent = sc.changes || "";
+  }).catch(() => {});
+  $("get-update").href = SHORTCUT_URL;
+  $("get-update").onclick = (e) => { e.preventDefault(); location.href = SHORTCUT_URL; };
+  $("update-done").onclick = () => { location.href = "/"; };
+  if (updating) setTimeout(() => $("setup").scrollIntoView(), 300);
+
   if (SHORTCUT_URL) {
     $("shortcut").href = SHORTCUT_URL;
     $("shortcut").onclick = async (e) => {
