@@ -192,6 +192,14 @@
   .checklist > li:not(:last-child)::after { content: ""; position: absolute; left: 15px; top: 34px; bottom: 6px; width: 1px; background: var(--hair); }
   .checklist > li.done::before { content: "✓"; background: var(--ok); color: var(--night); box-shadow: none; font-family: var(--sans); }
   .checklist > li.done .body { display: none; }
+  /* iPhone setup: only the step you're on is open; later ones wait, so no button looks like it does it all */
+  #checklist > li:not(.current) .body { display: none; }
+  #checklist > li:not(.current):not(.done)::before { color: var(--faint); box-shadow: inset 0 0 0 1.5px var(--hair); }
+  #checklist > li:not(.current):not(.done) h3 { color: var(--faint); }
+  #checklist > li:not(.current) { padding-bottom: 16px; }
+  .checklist p.you { color: var(--ink); font-weight: 600; margin-top: 20px; }
+  .checklist .body > .btn-2 { margin-top: 20px; }
+  .checklist .body > .link-btn { display: flex; }
   .checklist h3 { font: 600 19px/1.3 var(--serif); margin: 0 0 8px; }
   .checklist li.done h3 { color: var(--muted); }
   .checklist .body > * + * { margin-top: 12px; }
@@ -483,47 +491,63 @@
                 <li data-step="wall">
                   <h3>Make a Lamp Lock Screen</h3>
                   <div class="body">
-                    <p>Lamp replaces the photo on your Lock Screen, so start with one showing today's verse.</p>
-                    <button class="btn" type="button" id="save-today">Save today's wallpaper</button>
+                    <p>Lamp can only change a <b>photo</b> Lock Screen, so start with one that shows today's verse.
+                      This button only saves the picture.</p>
+                    <button class="btn" type="button" id="save-today">Save the picture</button>
+                    <p class="you">Then you:</p>
                     <ol class="taps">
-                      <li><span>1</span><div>Tap <b>Save Image</b></div></li>
-                      <li><span>2</span><div>Touch and hold your Lock Screen, then tap <b>+</b></div></li>
+                      <li><span>1</span><div>Tap <b>Save Image</b> in the menu that opens</div></li>
+                      <li><span>2</span><div>Go to your Lock Screen, touch and hold it, then tap <b>+</b></div></li>
                       <li><span>3</span><div>Tap <b>Photos</b> and pick the picture you just saved</div></li>
-                      <li><span>4</span><div>Tap <b>Add</b>, then <b>Set as Wallpaper Pair</b></div></li>
+                      <li><span>4</span><div>Tap <b>Add</b>, then <b>Set as Wallpaper Pair</b>, and come back here</div></li>
                     </ol>
-                    <button class="btn-2" type="button" data-done="wall">Done</button>
+                    <button class="btn-2" type="button" data-done="wall">My Lock Screen shows the verse</button>
                   </div>
                 </li>
                 <li data-step="add">
                   <h3>Add the Lamp Shortcut</h3>
                   <div class="body">
-                    <a class="btn" id="shortcut" href="#">Add Lamp to my iPhone</a>
-                    <p>It opens Apple's Shortcuts. Tap <b>Add Shortcut</b>, then come back here.</p>
+                    <p>This button opens Apple's Shortcuts app. Nothing is added until you tap the button there.</p>
+                    <a class="btn" id="shortcut" href="#">Open the Lamp Shortcut</a>
+                    <p class="you">Then you:</p>
+                    <ol class="taps">
+                      <li><span>1</span><div>Tap <b>Add Shortcut</b> at the bottom</div></li>
+                      <li><span>2</span><div>Come back to this page</div></li>
+                    </ol>
+                    <button class="btn-2" type="button" data-done="add">I tapped Add Shortcut</button>
+                    <button class="link-btn" type="button" data-back>Back a step</button>
                   </div>
                 </li>
                 <li data-step="run">
                   <h3>Run it once</h3>
                   <div class="body">
+                    <p>This button does the work: it puts today's verse on your Lock Screen.</p>
                     <a class="btn" id="run-lamp" href="#">Run Lamp now</a>
-                    <p>This hands Lamp your wallpaper link and runs it. Allow it to set your wallpaper when asked.
-                      Lamp changes whichever Lock Screen is showing when it runs, so keep the Lamp one selected.
+                    <p class="you">Then you:</p>
+                    <ol class="taps">
+                      <li><span>1</span><div>Tap <b>Allow</b> if your iPhone asks, then come back here</div></li>
+                    </ol>
+                    <p>Lamp changes whichever Lock Screen is showing when it runs, so keep the Lamp one selected.
                       If iPhone says <b>Unable to set wallpaper photo</b>, the Lock Screen showing isn't a photo:
                       <button class="link-btn inline" type="button" id="redo-wall">redo step 1</button>, then run it again.</p>
-                    <button class="btn-2" type="button" data-done="run">It worked</button>
+                    <button class="btn-2" type="button" data-done="run">The verse is on my Lock Screen</button>
+                    <button class="link-btn" type="button" data-back>Back a step</button>
                   </div>
                 </li>
                 <li data-step="daily">
                   <h3>Make it daily</h3>
                   <div class="body">
-                    <p>iPhone asks you to turn this on yourself. In Shortcuts:</p>
+                    <p>There's no button for this one: iPhone only lets you set it up yourself. In the
+                      <b>Shortcuts</b> app:</p>
                     <ol class="taps">
-                      <li><span>1</span><div>Tap <b>Automation</b>, then <b>+</b></div></li>
+                      <li><span>1</span><div>Tap <b>Automation</b> at the bottom, then <b>+</b></div></li>
                       <li><span>2</span><div>Choose <b>Time of Day</b>, like 7:00 AM (after Sleep Focus ends), and <b>Daily</b></div></li>
                       <li class="key"><span>3</span><div>Choose <b>Run Immediately</b>, so it doesn't wait for you</div></li>
                       <li><span>4</span><div>Tap <b>Next</b> and pick <b>Lamp</b></div></li>
                       <li class="night-one" hidden><span>5</span><div>For the evening version, add one more: <b>Sunset</b>, <b>Run Immediately</b>, <b>Lamp</b></div></li>
                     </ol>
-                    <button class="btn-2" type="button" data-done="daily">Done</button>
+                    <button class="btn-2" type="button" data-done="daily">I made the automation</button>
+                    <button class="link-btn" type="button" data-back>Back a step</button>
                   </div>
                 </li>
               </ol>
@@ -1023,6 +1047,12 @@
     (cur || $("setup")).scrollIntoView({ block: cur ? "center" : "start", behavior: smooth() });
   }
   document.querySelectorAll("[data-done]").forEach(b => (b.onclick = () => markDone(b.dataset.done)));
+  document.querySelectorAll("[data-back]").forEach(b => (b.onclick = () => {
+    const step = b.closest("li").dataset.step, prev = STEPS[STEPS.indexOf(step) - 1];
+    const p = getProgress(); delete p[prev]; setProgress(p);
+    renderSetup();
+    document.querySelector("#checklist li.current").scrollIntoView({ block: "start", behavior: smooth() });
+  }));
   // back to the Lock Screen step, keeping the rest
   $("redo-wall").onclick = () => {
     const li = document.querySelector('#checklist li[data-step="wall"]');
@@ -1062,7 +1092,7 @@
   $("redo-setup").onclick = () => { setProgress({}); renderSetup(); $("setup").scrollIntoView({ behavior: smooth() }); };
   // coming back from the Shortcuts app: bring the next step into view
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible" || allDone() || !getProgress().add) return;
+    const vp = getProgress(); if (document.visibilityState !== "visible" || allDone() || !(vp.wall || vp.add)) return;
     renderSetup();
     const cur = document.querySelector("#checklist li.current");
     if (cur) cur.scrollIntoView({ block: "center" });
@@ -1088,9 +1118,7 @@
     $("shortcut").onclick = async (e) => {
       e.preventDefault();
       await ensureLink();
-      const p = getProgress(); p.add = 1; setProgress(p);
       location.href = SHORTCUT_URL;
-      setTimeout(renderSetup, 500);
     };
     $("run-lamp").onclick = async (e) => {
       e.preventDefault();
