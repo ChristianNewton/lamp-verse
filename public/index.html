@@ -151,6 +151,11 @@
         <label>Style</label>
         <div class="themes" id="themes"></div>
         <button class="more-btn" id="more-themes" aria-expanded="false">More styles</button>
+        <div id="photo-field" hidden style="margin-top:10px">
+          <label class="ghost" for="photo-file" id="photo-label" style="display:inline-block;cursor:pointer;margin:0">Use my own photo</label>
+          <input type="file" accept="image/*" id="photo-file" hidden>
+          <span class="note" id="photo-state" style="margin-left:8px"></span>
+        </div>
 
         <label style="margin-top:20px">Layout</label>
         <div class="layouts" id="layouts"></div>
@@ -196,6 +201,7 @@
           <label style="margin-top:20px">Calendar <small style="opacity:.7">(shown small under the verse)</small></label>
           <div class="checks">
             <label class="toggle"><input type="checkbox" data-cal="month"><span>This month <small>(a small calendar, today marked)</small></span></label>
+            <label class="toggle"><input type="checkbox" data-cal="weekcal"><span>This week <small>(the seven days, today marked)</small></span></label>
             <label class="toggle"><input type="checkbox" data-cal="dots"><span>The year in dots <small>(a dot per day)</small></span></label>
             <label class="toggle"><input type="checkbox" data-cal="season"><span>Church season <small>(e.g. Advent · Week 2)</small></span></label>
             <label class="toggle"><input type="checkbox" data-cal="countdown"><span>Countdown to Christmas and Easter</span></label>
@@ -282,12 +288,12 @@
           <ol>
             <li>Tap the button above. It copies your link, then opens the Lamp Shortcut. Tap <b>Add Shortcut</b>.</li>
             <li>Open the <b>Shortcuts</b> app and tap <b>Lamp</b> once. It saves your link and sets today's wallpaper.
-              Allow it to paste and to set wallpaper when asked.</li>
+              Allow it to paste (only this once) and to set wallpaper when asked.</li>
             <li>Make it daily: <b>Automation</b> → <b>+</b> → <b>Time of Day</b> (like 6:00 AM), <b>Daily</b>,
               <b>Run Immediately</b>, then choose the <b>Lamp</b> shortcut.</li>
             <li class="night-one" hidden>For the night version, add one more: <b>Sunset</b>, <b>Run Immediately</b>, <b>Lamp</b>.</li>
           </ol>
-          <p class="note" id="relink-note">Changed your style later? Tap the button again (no need to re-add the Shortcut), then tap <b>Lamp</b> once in the Shortcuts app.</p>
+          <p class="note" id="relink-note">To switch to a different link later, delete the Lamp Shortcut and add it again with the button.</p>
           <p class="note" id="saved-note" hidden>Want a new look? Just change it on this page. Your phone picks it up
             the next morning, or tap <b>Lamp</b> in the Shortcuts app to see it now.</p>
           <details class="more"><summary>Or set it up by hand</summary><div id="manual-slot"></div></details>
@@ -360,6 +366,7 @@
     lent: ["linear-gradient(#2b2730, #3d3542 50%, #1b181e)", "#fff"],
     easter: ["radial-gradient(ellipse at 50% 100%, #fff7e0, transparent 60%), linear-gradient(#f8f2e8, #fbe6c8 55%, #f1a96d)", "#3a2616"],
     random: ["", "#fff"],
+    photo: ["", "#fff"],
   };
   const PLAIN = ["dark", "light", "sepia", "night"];
   // shown at first; everything else waits behind "More styles" / "More layouts"
@@ -386,6 +393,7 @@
   let personalOn = false;   // the server can save (it has storage)
   let ready = false;        // saved settings are loaded, so autosave can't overwrite them with defaults
   let pendingVersion = "";  // a saved translation, applied once the list loads
+  let photoId = "";         // the visitor's own uploaded photo, if any
 
   // themes
   function addSwatch(name, bg, fg) {
@@ -400,10 +408,11 @@
     if (!BASIC_THEMES.includes(name)) { b.classList.add("extra"); b.hidden = true; }
     $("themes").insertBefore(b, $("themes").querySelector(".surprise"));
   }
-  for (const [name, [bg, fg]] of Object.entries(THEMES)) addSwatch(name, bg, fg);
+  for (const [name, [bg, fg]] of Object.entries(THEMES)) if (name !== "photo") addSwatch(name, bg, fg);
   // photo styles: whatever images are in backgrounds/ on the server, shown as their own swatch
   fetch("/themes.json").then(r => r.ok ? r.json() : { photos: [] }).then(({ photos, personal }) => {
     personalOn = !!personal;
+    $("photo-field").hidden = !personalOn;
     for (const name of photos) {
       THEMES[name] = ["", "#fff"];
       addSwatch(name, `url(/verse.png?theme=${name}&screen=home&w=600&h=1300) center/cover`, "#fff");
@@ -444,7 +453,10 @@
 
   function link(opts = {}) {
     const [w, h] = (opts.size || $("model").value).split("x");
-    const p = new URLSearchParams({ theme: opts.theme || theme, tz: $("tz").value, w, h });
+    const t = opts.theme || theme;
+    const p = new URLSearchParams({ theme: t });
+    if (t === "photo") p.set("photo", photoId);
+    p.set("tz", $("tz").value); p.set("w", w); p.set("h", h);
     if (versions.length > 1) p.set("version", $("version").value);
     const l = opts.layout || layout;
     if (l !== "classic") p.set("layout", l);
@@ -550,6 +562,7 @@
   // the calendar options, so people discover them without opening More options.
   const IDEAS = [
     { l: "elegant", t: "haze", cal: ["month"], name: "Month calendar" },
+    { l: "bold", t: "aurora", cal: ["weekcal"], name: "Week calendar" },
     { l: "classic", t: "dark", cal: ["dots"], name: "Year in dots" },
     { l: "elegant", t: "night", cal: ["season", "countdown"], season: true, name: "Church season" },
     { l: "statement", t: "sepia", cal: ["reading"], name: "Bible in a year" },
@@ -593,6 +606,8 @@
   // put saved (or shared) settings back into the form
   function applySettings(st) {
     theme = st.theme || "dark";
+    if (st.photo) setPhoto(st.photo);
+    if (theme === "photo" && !st.photo) theme = "dark";
     layout = st.layout || "classic";
     const size = `${st.w}x${st.h}`, opts = [...$("model").options];
     const pick = opts.find(o => o.value === size && (o.dataset.os === "android") === !!st.top) || opts.find(o => o.value === size);
@@ -682,6 +697,37 @@
       location.href = SHORTCUT_URL;
     };
   }
+
+  // ---- your own photo: shrunk on the phone first (fast upload, no location data), then stored
+  function setPhoto(id, previewUrl) {
+    photoId = id;
+    let b = $("themes").querySelector('[data-theme="photo"]');
+    if (!b) { addSwatch("photo", "", "#fff"); b = $("themes").querySelector('[data-theme="photo"]'); b.hidden = false; b.classList.remove("extra"); b.title = "Your photo"; }
+    b.style.background = `url(${previewUrl || `/verse.png?theme=photo&photo=${id}&screen=home&w=600&h=1300`}) center/cover`;
+    $("photo-label").textContent = "Change my photo";
+  }
+  $("photo-file").onchange = async () => {
+    const file = $("photo-file").files[0];
+    if (!file) return;
+    $("photo-state").textContent = "Uploading…";
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const k = Math.min(1, 1600 / Math.min(bmp.width, bmp.height), 3000 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.86));
+      const r = await fetch("/photo", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "upload failed");
+      setPhoto((await r.json()).id, URL.createObjectURL(blob));
+      theme = "photo";
+      $("photo-state").textContent = "";
+      update();
+    } catch (e) {
+      $("photo-state").textContent = "That photo didn't upload. Try another, or try again.";
+    }
+    $("photo-file").value = "";
+  };
 
   // ---- on a computer: a QR code that opens this page on the phone, with these choices
   function showQR() {

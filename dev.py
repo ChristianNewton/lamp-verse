@@ -56,7 +56,7 @@ class Dev(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=os.path.join(ROOT, "public"), **kw)
 
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path == "/save":
+        if urllib.parse.urlparse(self.path).path in ("/save", "/photo"):
             return wallpaper.handler.do_POST(self)
         self.send_error(404)
 

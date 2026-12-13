@@ -52,6 +52,10 @@
     {
       "source": "/qr.png",
       "destination": "/api/wallpaper?qr=1"
+    },
+    {
+      "source": "/photo",
+      "destination": "/api/wallpaper?upload=1"
     }
   ],
   "functions": {

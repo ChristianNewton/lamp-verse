@@ -49,7 +49,7 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 | `plan` | | `psalms`, `proverbs`, `promises` or `jesus`: one verse a day from a built-in list instead of YouVersion's pick. `awakeaz`: key verses from each weekend of the [Awake AZ](https://awakeaz.church) series (Jan 3 – Feb 6, 2027) with a *Week 2 · Repentance* line, then back to the verse of the day |
 | `verses` | | your own list, e.g. `John 3:16; Phil 4:13-14` (one a day, looping; unreadable entries are skipped) |
 | `screen` | | `home`: a matching Home Screen wallpaper, the background only, softened. Also at `/home.png` |
-| `cal` | | comma list, shown small under the verse: `month` (a minimal calendar of this month, today marked), `dots` (the year, a row per month, a dot per day), `season` (e.g. *Advent · Week 2*), `countdown` (days until Christmas or Easter, in season), `reading` (Bible in a year, today's chapters and a progress bar), `week` (S M T W T F S; on automatically with `period=week`) |
+| `cal` | | comma list, shown small under the verse: `month` (a minimal calendar of this month, today marked), `weekcal` (this week's seven days with dates), `dots` (the year, a row per month, a dot per day), `season` (e.g. *Advent · Week 2*), `countdown` (days until Christmas or Easter, in season), `reading` (Bible in a year, today's chapters and a progress bar), `week` (S M T W T F S; on automatically with `period=week`) |
 | `note` | | a short line of your own under the verse, up to 60 characters of plain text. Set `LAMP_NOTES=0` to turn this off |
 | `mode` | | `night`: a dark, dimmed version for a second automation at sunset (light styles swap to a dark one) |
 | `format` | | `story`: 1080 × 1920, for the page's Share button |
@@ -124,8 +124,15 @@ as before.
 | `/w/<id>.json` | the saved settings and links (the page uses this to edit) |
 | `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
+| `POST /photo` | an uploaded photo (the page shrinks it first) → `{"id"}`; used as `theme=photo&photo=<id>` |
 
-Saved wallpapers expire after 13 months without being used. The id is the only key, like an unlisted
+**Own photos:** with storage on, the Style section offers **Use my own photo**. The phone shrinks it, the
+server checks it really is a picture, re-encodes it (dropping location and other metadata) under 500 KB,
+and stores it in the same Redis. It's drawn like the built-in photo styles: centered, with the text
+color picked from its brightness, dimmed at night and softened for the Home Screen. About 500 photos fit
+in Upstash's free 256 MB.
+
+Saved wallpapers and photos expire after 13 months without being used. The id is the only key, like an unlisted
 link. The page remembers the id on that device, so returning visitors land in edit mode with autosave. It
 also picks the phone model from the screen size, and on a computer offers a QR code that opens the page
 on the phone with the same wallpaper.
@@ -137,16 +144,19 @@ link into `SHORTCUT_URL` near the bottom of `public/index.html`. The page then s
 iPhone**, which saves the visitor's wallpaper, copies their `/w/<id>` link, and opens your Shortcut. On
 its first run the Shortcut picks the link up from the clipboard and keeps it.
 
-1. **Get File** `Shortcuts/lamp-link.txt` from iCloud Drive, with **Error If Not Found** off.
-2. **Get Clipboard**. **If** Clipboard **contains** `lamp.christiannewton.com/w/`:
-   **Save File** (Clipboard) to `Shortcuts/lamp-link.txt` with **Overwrite If File Exists** on, then
-   **Set Variable** `Link` to Clipboard.
-   **Otherwise:** **If** File **has any value**, **Set Variable** `Link` to File. **Otherwise**,
-   **Show Alert** "Open lamp.christiannewton.com and tap Add Lamp to my iPhone" and **Stop This Shortcut**.
+1. **Get File** → `lamp-link.txt` (iCloud Drive; this starts in its Shortcuts folder), with **Error If Not Found** off.
+2. **If** File **has any value**: **Set Variable** `Link` to File.
+   **Otherwise:** **Get Clipboard**, then **If** Clipboard **contains** `/w/`: **Save File** (Clipboard)
+   to `lamp-link.txt` with **Ask Where to Save** off and **Overwrite If File Exists** on, then
+   **Set Variable** `Link` to Clipboard. **Otherwise**, **Show Alert** "Open lamp.christiannewton.com
+   and tap Add Lamp to my iPhone" and **Stop This Shortcut**.
 3. **Get Contents of URL** `Link` → **Set Wallpaper Photo**: Lock Screen, with **Show Preview** and
    **Crop to Subject** off.
 4. **Text** `Link/home` → **Get Contents of URL** → **If** Contents of URL **has any value** →
    **Set Wallpaper Photo**: Home Screen (same switches off).
+
+The clipboard is read only on the very first run, so there's no "Allow paste?" prompt in the morning.
+Personal links never change, so the saved file never needs updating.
 
 Visitors then add one **Time of Day** automation (Daily, Run Immediately, run Lamp), plus a **Sunset**
 one if they want the night version. iOS doesn't let a Shortcut create automations itself, so the page

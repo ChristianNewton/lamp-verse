@@ -22,7 +22,7 @@ GET /versions.json lists the translations offered; /themes.json lists photo styl
   verses      your own list, e.g. verses=John 3:16; Phil 4:13-14  (one a day, looping)
   accent      hex color for the highlighted words
   screen      home: a matching Home Screen wallpaper (the background only, softened)
-  cal         comma list of: month (a small calendar of this month), dots (the year, a dot per day), season (church season line), countdown
+  cal         comma list of: month (a small calendar of this month), weekcal (this week, with dates), dots (the year, a dot per day), season (church season line), countdown
               (days to Christmas/Easter), reading (Bible in a year), week (S M T W T F S)
   note        a short line of your own under the verse (60 characters; LAMP_NOTES=0 turns it off)
   mode        night: a dark, dimmed version for a second, evening automation
@@ -693,7 +693,7 @@ for _f in sorted(os.listdir(BG_DIR)) if os.path.isdir(BG_DIR) else []:
         PHOTOS[_name] = os.path.join(BG_DIR, _f)
 
 
-def _art_photo(path, w, h, rng):
+def _art_photo(path, w, h, rng, center=False):
     """A portrait slice of a photo, a different slice each day if the photo is wider than a phone.
     Small photos get a touch of blur and grain so upscaling doesn't show. Text color follows the
     photo's brightness."""
@@ -705,7 +705,7 @@ def _art_photo(path, w, h, rng):
     sw, sh = src.size
     if sw / sh > w / h:
         cw = int(sh * w / h)
-        x = int(rng.uniform(0, sw - cw))
+        x = (sw - cw) // 2 if center else int(rng.uniform(0, sw - cw))
         src = src.crop((x, 0, x + cw, sh))
     else:
         ch = int(sw * h / w)
@@ -1401,15 +1401,19 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
-           period_week=False, bottom=0.86, series="", band_bottom=0.74):
+           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None):
+    arts = ART
+    if photo:  # the visitor's own photo, centered
+        theme = "_photo"
+        arts = dict(ART, _photo=lambda w, h, rng: _art_photo(io.BytesIO(photo), w, h, rng, center=True))
     if night and theme in NIGHT_OF:  # light styles swap to a dark one; others are dimmed below
         theme = NIGHT_OF[theme]
         bg = fg = None
     shadow = False
-    if theme in ART:
+    if theme in arts:
         rng = random.Random(f"{theme}-{seed}")
-        img, fg_c, muted, shadow = (ART[theme](w, h, rng, day=day) if theme in SEASONAL
-                                    else ART[theme](w, h, rng))
+        img, fg_c, muted, shadow = (arts[theme](w, h, rng, day=day) if theme in SEASONAL
+                                    else arts[theme](w, h, rng))
         if fg:
             fg_c = muted = "#" + fg
     else:
@@ -1420,16 +1424,16 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
 
     if night and sum(_hex(fg_c)) < 380:  # a custom light background: swap to dark
         img, fg_c, muted = Image.new("RGB", (w, h), "#141416"), "#f2ede4", "#9a9488"
-    elif night and theme in ART:  # dim the art so the screen isn't bright in the dark
+    elif night and theme in arts:  # dim the art so the screen isn't bright in the dark
         img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.45)
         fg_c, muted = "#" + (fg or "e9e6ef"), "#" + (fg or "a8a3b3")
         shadow = True
 
     if home:  # Home Screen: the same background, softened and dimmed so app icons stay readable
-        if theme in ART:
+        if theme in arts:
             img = img.filter(ImageFilter.GaussianBlur(w / 40))
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
-        return _encode(img, theme in ART)
+        return _encode(img, theme in arts)
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
     accent = ((("#" + accent),) * 2 if accent else
@@ -1461,7 +1465,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     if masks["accent"].getbbox():
         img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
 
-    return _encode(img, theme in ART)
+    return _encode(img, theme in arts)
 
 
 def _encode(img, art):
@@ -1629,6 +1633,35 @@ def _band(dr, w, h, d, extras, note, period_week, series=""):
             if cur == d:  # a small dot under today
                 ops.append({"k": "dot", "cx": cx, "cy": ty + cs * 1.5, "r": cs * 0.13, "fill": "accent"})
         y += int(((offset + (nxt - first).days - 1) // 7) * row + cs * 1.05)
+    if "weekcal" in extras:  # this week: Sunday to Saturday with dates; past faded, today marked
+        if y:
+            y += int(cs * 1.4)
+        sun = d - timedelta(days=(d.weekday() + 1) % 7)
+        sat = sun + timedelta(days=6)
+        rng_label = (f"{sun.strftime('%b')} {sun.day} – {sat.day}" if sun.month == sat.month
+                     else f"{sun.strftime('%b')} {sun.day} – {sat.strftime('%b')} {sat.day}")
+        caption(rng_label, "main")
+        cell = cs * 2.6
+        x0 = w / 2 - 3 * cell
+        y += int(cs * 1.2)
+        lf = _font("sans", int(cs * 0.85), "SemiBold")
+        for i, ch in enumerate("SMTWTFS"):
+            ops.append({"k": "text", "y": y, "s": ch, "font": lf, "fill": "sub", "tr": 0,
+                        "x": x0 + i * cell - _tw(dr, ch, lf) / 2, "a": 170})
+        y += int(cs * 1.6)
+        nf = _font("sans", int(cs * 1.25), "Regular")
+        bf = _font("sans", int(cs * 1.25), "Bold")
+        for i in range(7):
+            cur = sun + timedelta(days=i)
+            f = bf if cur == d else nf
+            s_ = str(cur.day)
+            cx = x0 + i * cell
+            ops.append({"k": "text", "y": y, "s": s_, "font": f, "tr": 0, "x": cx - _tw(dr, s_, f) / 2,
+                        "fill": "accent" if cur == d else ("sub" if cur < d else "main"),
+                        "a": 255 if cur == d else (120 if cur < d else 230)})
+            if cur == d:
+                ops.append({"k": "dot", "cx": cx, "cy": y + cs * 1.75, "r": cs * 0.14, "fill": "accent"})
+        y += int(cs * 2.0)
     if "dots" in extras:  # the year: a row per month, a dot per day; past filled, today highlighted
         if y:
             y += int(cs * 1.4)
@@ -1876,15 +1909,23 @@ def build(qs):
         layout = pick.choice(RANDOM_LAYOUTS)
     if q.get("season") == "1" and season(today):  # church year: Advent, Christmas, Lent, Easter
         theme = season(today)
+    photo = None
+    if theme == "photo":  # the visitor's own uploaded photo
+        try:
+            photo = load_photo(q.get("photo", ""))
+        except Exception as e:  # noqa: BLE001
+            print("lamp: photo unavailable:", repr(e))
+        if not photo:
+            theme = "dark"
 
     # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
     top = _num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float)
     size = dict(w=_num(q.get("w"), 1206, 600, 1600), h=_num(q.get("h"), 2622, 1000, 3200), top=top)
     if q.get("format") == "story":  # for sharing: Instagram/Facebook story size, no clock to clear
         size = dict(w=1080, h=1920, top=0.10, bottom=0.90, band_bottom=0.90)
-    cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "dots", "season", "countdown", "reading", "week"))
+    cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week"))
     note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
-    opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night",
+    opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo,
                 extras=cal, note=note, period_week=q.get("period") == "week", **size,
                 bg=q.get("bg") if HEX.match(q.get("bg", "")) else None,
                 fg=q.get("fg") if HEX.match(q.get("fg", "")) else None,
@@ -2071,12 +2112,13 @@ def _redis(*cmd):
 
 # What a saved wallpaper may contain, and how each value is checked. Anything else is dropped.
 def _ok_theme(v):
-    return v in ART or v in THEMES or v == "random"
+    return v in ART or v in THEMES or v in ("random", "photo")
 
 
 SETTINGS = {
     "theme": _ok_theme,
     "layout": lambda v: v in LAYOUTS or v == "random",
+    "photo": lambda v: bool(PHOTO_RE.match(v)),
     "w": lambda v: v.isdigit() and 600 <= int(v) <= 1600,
     "h": lambda v: v.isdigit() and 1000 <= int(v) <= 3200,
     "tz": lambda v: len(v) < 64 and _valid_tz(v),
@@ -2087,7 +2129,7 @@ SETTINGS = {
     "season": lambda v: v == "1",
     "plan": lambda v: v in PLANS or v == "awakeaz",
     "verses": lambda v: len(v) <= 400,
-    "cal": lambda v: all(x in ("month", "dots", "season", "countdown", "reading", "week") for x in v.split(",")),
+    "cal": lambda v: all(x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week") for x in v.split(",")),
     "note": lambda v: len(v) <= 60,
     "fg": lambda v: bool(HEX.match(v)),
     "accent": lambda v: bool(HEX.match(v)),
@@ -2096,7 +2138,7 @@ SETTINGS = {
     "night": lambda v: v == "1",  # switch to the night version in the evening
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
-LINK_ORDER = ["theme", "tz", "w", "h", "version", "layout", "widgets", "top", "period", "season",
+LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "widgets", "top", "period", "season",
               "verses", "plan", "cal", "note", "fg", "accent", "bg"]
 
 
@@ -2123,6 +2165,58 @@ def clean_settings(raw):
         except Exception:  # noqa: BLE001
             pass
     return out
+
+
+# ---- uploaded photos: stored in the same Redis, keyed by a hash of the (re-encoded) image
+
+PHOTO_RE = re.compile(r"^[a-f0-9]{16}$")
+_photos = {}  # id -> bytes, while the instance is warm
+
+
+def save_photo(raw, ip=""):
+    """Check an upload really is a picture, re-encode it (dropping any metadata, like location), keep
+    it under ~500 KB, and store it. Returns its id."""
+    import base64
+    import hashlib
+
+    from PIL import ImageOps
+    minute = int(time.time() // 60)
+    hits = _redis("INCR", f"rlp:{ip}:{minute}")
+    _redis("EXPIRE", f"rlp:{ip}:{minute}", 120)
+    if int(hits or 0) > 10:
+        raise PermissionError("too many uploads")
+    im = Image.open(io.BytesIO(raw))
+    if im.width * im.height > 40_000_000 or min(im.size) < 300:
+        raise ValueError("photo too big or too small")
+    im = ImageOps.exif_transpose(im).convert("RGB")
+    im.thumbnail((1600, 3000), Image.LANCZOS)
+    for q in (86, 80, 72, 64, 56):
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=q, optimize=True, progressive=True)
+        data = buf.getvalue()
+        if len(data) <= 500_000:
+            break
+    else:
+        raise ValueError("photo too detailed to store")
+    pid = hashlib.sha1(data).hexdigest()[:16]
+    _redis("SET", f"p:{pid}", base64.b64encode(data).decode(), "EX", KEEP)
+    _photos[pid] = data
+    return pid
+
+
+def load_photo(pid):
+    import base64
+    if not PHOTO_RE.match(pid or ""):
+        return None
+    if pid not in _photos:
+        raw = _redis("GET", f"p:{pid}")
+        if raw is None:
+            return None
+        _redis("EXPIRE", f"p:{pid}", KEEP)  # still in use: keep it
+        if len(_photos) > 40:
+            _photos.clear()
+        _photos[pid] = base64.b64decode(raw)
+    return _photos[pid]
 
 
 def new_id():
@@ -2432,10 +2526,24 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        """POST /save {"id": optional, "settings": {...}} -> {"id", "link", "edit"}"""
+        """POST /save {"id": optional, "settings": {...}} -> {"id", "link", "edit"}
+        POST /photo (the image as the body) -> {"id"}"""
         try:
             if not storage_enabled():
                 return self._send(503, b'{"error": "personal links are not set up"}')
+            if "upload" in self.path or self.path.startswith("/photo"):
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 3_000_000:
+                    return self._send(413, b'{"error": "photo too big"}')
+                ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+                try:
+                    pid = save_photo(self.rfile.read(n), ip)
+                except PermissionError:
+                    raise
+                except Exception as e:  # noqa: BLE001  not a usable picture
+                    print("lamp photo rejected:", repr(e))
+                    return self._send(400, b'{"error": "that file could not be used as a photo"}')
+                return self._send(200, json.dumps({"id": pid}).encode())
             n = int(self.headers.get("Content-Length") or 0)
             if n > 4000:
                 return self._send(413, b'{"error": "too big"}')
