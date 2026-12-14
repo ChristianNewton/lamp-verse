@@ -1528,14 +1528,14 @@ def _lay_collage(dr, text, ref, w, box):
     return ops, block_h, rs
 
 
-def _flow(dr, segs, reg, bold, sp, avail):
+def _flow(dr, segs, reg, bold, sp, avail, hot=None):
     """Break (word, faint, bold, hot, ...) segments into lines; avail(i) -> (indent, width) of line i.
     A verse number (bold segment) never ends a line: it moves down with the word after it.
     Returns lines of (seg, x, width) with x counted from the line's indent."""
     lines, cur, x = [], [], 0.0
     ind, width = avail(0)
     for i, seg in enumerate(segs):
-        wd = dr.textlength(seg[0], font=bold if seg[2] else reg)
+        wd = dr.textlength(seg[0], font=bold if seg[2] else hot if hot and seg[3] else reg)
         need = wd
         if seg[2] and i + 1 < len(segs) and not segs[i + 1][2]:
             need += sp + dr.textlength(segs[i + 1][0], font=reg)
@@ -1549,7 +1549,7 @@ def _flow(dr, segs, reg, bold, sp, avail):
     return lines
 
 
-def _home_passage(img, text, ref, ctx, color):
+def _home_passage(img, text, ref, ctx, color, shadow=False):
     """In context's Home Screen (homepassage=1): the passage set in the top rows, where the visitor leaves the
     Home Screen empty (iOS 18 lets apps sit anywhere), so app icons only ever sit on the plain softened photo.
     Today's verse is crisp and bright; the verses around it faint and softly out of focus."""
@@ -1577,16 +1577,17 @@ def _home_passage(img, text, ref, ctx, color):
 
     nb, na = len(bw), len(aw)
     # under the status bar, down to about the third row of apps; the rows below stay clear for icons
-    top, room = h * 0.075, h * (0.40 if w < h * 0.8 else 0.36) - h * 0.075
+    top, room = h * 0.09, h * (0.41 if w < h * 0.8 else 0.37) - h * 0.09
     for size in range(int(w * 0.052), int(w * 0.036) - 1, -1):
         reg, bold = _font("verse", size, "Regular"), _font("verse", int(size * 0.64), "Bold")
+        semi = _font("verse", size, "SemiBold")  # today's verse, sturdier so it reads over any photo
         lh, sp = int(size * 1.42), dr.textlength(" ", font=reg)
-        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width))
+        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width), semi)
         if len(lines) * lh <= room:
             break
     while len(lines) * lh > room and (nb or na):  # trim the neighbours from the far ends
         nb, na = (nb - 1, na) if nb >= na and nb else (nb, na - 1)
-        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width))
+        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width), semi)
     if len(lines) * lh > room:  # today's verse alone is long: let it run a little lower rather than shrink
         room = len(lines) * lh
     faint, lit = Image.new("L", (w, h), 0), Image.new("L", (w, h), 0)
@@ -1594,16 +1595,19 @@ def _home_passage(img, text, ref, ctx, color):
     y0 = top
     for i, line in enumerate(lines):
         for (word, _f, isb, hot), x, wd in line:
-            f = bold if isb else reg
+            f = bold if isb else semi if hot else reg
             (ld if hot else fd).text((left + x, y0 + i * lh + (size * 0.1 if isb else 0)), word, font=f,
-                                     fill=240 if hot else 95)
-    rf = _font("verse", max(12, int(size * 0.6)), "Bold")
-    ld.text((left, y0 + len(lines) * lh + lh * 0.25), ref.upper(), font=rf, fill=150)
+                                     fill=250 if hot else 125)
+    rf = _font("verse", max(12, int(size * 0.72)), "Bold")
+    ld.text((left, y0 + len(lines) * lh + lh * 0.3), ref.upper(), font=rf, fill=200)
     faint = faint.filter(ImageFilter.GaussianBlur(max(1.5, size * 0.08)))
+    if shadow:  # light text over a photo: a soft dark glow behind today's verse, like the clock's
+        glow = lit.filter(ImageFilter.GaussianBlur(size * 0.45)).point(lambda v: int(v * 0.6))
+        img.paste(Image.new("RGB", (w, h), "#000000"), (0, 0), glow)
     img.paste(Image.new("RGB", (w, h), color), (0, 0), ImageChops.lighter(faint, lit))
 
 
-def _fill_passage(img, text, ref, ctx, color, accent):
+def _fill_passage(img, text, ref, ctx, color, accent, shadow=False):
     """fill=1 on a Mac: the whole desktop filled with the passage in three columns like a Bible page,
     today's verse bright with its number in the accent color, the rest quieter around it."""
     w, h = img.size
@@ -1631,13 +1635,14 @@ def _fill_passage(img, text, ref, ctx, color, accent):
     nb, na = len(before.split()), len(after.split())
     for size in range(int(h * (0.032 if cols > 1 else 0.042)), max(13, int(h * 0.0125)) - 1, -1):
         reg, bold = _font("verse", size, "Regular"), _font("verse", int(size * 0.62), "Bold")
+        semi = _font("verse", size, "SemiBold")
         lh, sp = int(size * 1.5), dr.textlength(" ", font=reg)
-        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, colw))
+        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, colw), semi)
         if rows_of(lines) * lh <= room:
             break
     while rows_of(lines) * lh > room and (nb or na):  # a very long passage: trim the far ends
         nb, na = (nb - 1, na) if nb >= na and nb else (nb, na - 1)
-        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, colw))
+        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, colw), semi)
     rows = rows_of(lines)
     y0 = top + (room - rows * lh) / 2
     faint, lit, num = (Image.new("L", (w, h), 0) for _ in range(3))
@@ -1647,10 +1652,13 @@ def _fill_passage(img, text, ref, ctx, color, accent):
         cx, y = left + (i // rows) * (colw + gut), y0 + (i % rows) * lh
         for (word, _f, isb, hot), x, wd in line:
             pen = "num" if hot and isb else "lit" if hot else "faint"
-            pens[pen].text((cx + x, y + (size * 0.12 if isb else 0)), word, font=bold if isb else reg,
-                           fill=245 if hot else 120)
+            pens[pen].text((cx + x, y + (size * 0.12 if isb else 0)), word,
+                           font=bold if isb else semi if hot else reg, fill=250 if hot else 140)
             if hot:
                 end = (cx + x + wd, y)
+    if shadow:  # light text over a photo: a soft dark glow behind today's verse
+        glow = lit.filter(ImageFilter.GaussianBlur(size * 0.45)).point(lambda v: int(v * 0.6))
+        img.paste(Image.new("RGB", (w, h), "#000000"), (0, 0), glow)
     img.paste(Image.new("RGB", (w, h), color), (0, 0), ImageChops.lighter(faint, lit))
     img.paste(Image.new("RGB", (w, h), accent), (0, 0), num)
     rf = _font("verse", max(12, int(size * 0.62)), "Bold")  # the reference, small, at the end of the block
@@ -1883,7 +1891,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
             img = img.filter(ImageFilter.GaussianBlur(w / 40))
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
         if context is not None and text:  # In context: the whole passage, faint, behind the apps
-            _home_passage(img, text, ref, context, fg_c)
+            _home_passage(img, text, ref, context, fg_c, shadow=theme in arts and sum(_hex(fg_c)) >= 380)
         return _encode(img, theme in arts)
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
@@ -1891,7 +1899,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     if fill and context is not None and text and w > h * 1.2:  # a Mac desktop filled with scripture
         if theme in arts:
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.4)
-        _fill_passage(img, text, ref, context, fg_c, accent[0])
+        _fill_passage(img, text, ref, context, fg_c, accent[0], shadow=theme in arts and not on_light)
         return _encode(img, theme in arts)
 
     # iPad (square, so it survives rotation) and Mac (landscape): the verse is set in a phone-shaped
