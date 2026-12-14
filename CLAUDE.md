@@ -65,7 +65,7 @@ Storage is Upstash Redis REST (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`), else 
    (`text`, `tile`, `rule`, `dot`, `bar`, `arc`, `sparkle`…) with y relative to the block, each filling one
    of three masks: `main`, `sub`, `accent` (accent is painted with a gradient). `_draw_ops` rasterizes them.
    Layouts must fit `box`; shrink rather than overflow.
-4. Calendar band (`_band`, the `cal` extras plus note/series): built separately, then `_place_band` puts it a
+4. Calendar band (`_band`, the `cal` extras plus note/series; it spans the verse's measure, and a month calendar with other extras sits left with the rest in a column beside it): built separately, then `_place_band` puts it a
    fixed gap under the verse's measured ink and centers the pair (Quiet stays low). Layouts in `LEFT_LAYOUTS`
    get a left-aligned band.
 5. Wide or square canvases (`w > h*0.62`) draw in a phone-shaped column, then paste it at `dx`; on a Mac

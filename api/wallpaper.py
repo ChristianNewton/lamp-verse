@@ -2195,167 +2195,230 @@ LEFT_LAYOUTS = ("quiet", "editorial", "context")  # left-aligned layouts: the ca
 
 def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek=None):
     """Ops for the calendar band under the verse (absolute positions measured from its top), and its
-    height. Each extra is small and quiet so the verse stays the main thing. With `left`, everything
-    starts at that x instead of being centered, to sit under a left-aligned layout like Quiet."""
-    ops, y = [], 0
-
-    def start(span, pad=0):
-        """x of the first item of a row `span` wide (item centers), padded by `pad` when left-aligned."""
-        return left + pad if left is not None else w / 2 - span / 2
+    height. Each extra is small and quiet so the verse stays the main thing. The band spans the verse's
+    measure (w*0.10 to w*0.90): a month calendar alone fills that width; with other extras it takes the
+    left half and they sit beside it on the right, so the band stays short and the verse keeps its size.
+    With `left` (a left-aligned layout like Quiet) everything starts at the left edge instead of centered."""
     u = min(w, h * 0.62)  # sizes follow a phone-width column, even when the verse is set wider (In context on a Mac)
     cs = max(14, int(u * 0.026))  # caption size
     cap = _font("sans", cs, "SemiBold")
     tr = cs * 0.22
+    x_l, x_r = w * 0.10, w * 0.90  # the band's measure
+    if w > u * 1.2:  # a wide column (In context on a Mac): keep the band phone-sized at the left edge
+        x_r = x_l + u * 0.80
 
-    def caption(s, fill="sub"):
-        nonlocal y
-        if y:
-            y += int(cs * 1.1)
-        _text(ops, y, s.upper(), cap, fill, tr, x=left)
-        y += cs
+    def section(keys, x0, width, centered, with_series=False):
+        """One stack of extras in [x0, x0+width]: centered on the page, or left-aligned at x0."""
+        ops, y = [], 0
+        lx = None if centered else x0
+        mid = x0 + width / 2
 
-    def marks(n, lit, r, gap):
-        nonlocal y
-        y += int(cs * 0.9)
-        x0 = start((n - 1) * gap, r)
-        for i in range(n):
-            ops.append({"k": "dot", "cx": x0 + i * gap, "cy": y + r, "r": r, "fill": "accent" if i < lit else "sub",
-                        "a": 255 if i < lit else 90})
-        y += 2 * r
+        def start(span, pad=0):
+            """x of the first item of a row `span` wide (item centers), padded by `pad` when left-aligned."""
+            return lx + pad if lx is not None else mid - span / 2
 
-    if series:
-        caption(series, "accent")
-    if "season" in extras:
-        label, dots = season_label(d)
-        caption(label)
-        if dots:
-            marks(dots[0], dots[1], cs * 0.32, cs * 1.3)
-    if "countdown" in extras:
-        c = countdown_label(d)
-        if c:
-            caption(c)
-    if period_week or "week" in extras:
-        if y:
-            y += int(cs * 1.1)
-        days, today_i = "SMTWTFS", (d.weekday() + 1) % 7
-        gap = cs * 1.9
-        x0 = start(6 * gap, cs * 0.45)
-        for i, ch in enumerate(days):
-            f = _font("sans", cs, "Bold" if i == today_i else "Regular")
-            cw = _tw(dr, ch, f)
-            _text(ops, y, ch, f, "accent" if i == today_i else "sub", 0, x=x0 + i * gap - cw / 2)
-        y += cs
-    if "reading" in extras:
-        label, done = reading(d)
-        caption("Today's reading · " + label)
-        y += int(cs * 0.8)
-        bw = u * 0.42
-        bx = start(bw)
-        ops.append({"k": "bar", "box": (bx, y, bx + bw, y + cs * 0.22), "fill": "sub", "a": 80})
-        ops.append({"k": "bar", "box": (bx, y, bx + bw * done, y + cs * 0.22), "fill": "accent"})
-        y += int(cs * 0.22)
-    if "month" in extras:  # a minimal month: name, S M T W T F S, the dates; past faded, today marked
-        if y:
-            y += int(cs * 1.4)
-        caption(d.strftime("%B"), "main")
-        cell, row = cs * 2.3, cs * 1.95
-        x0 = start(6 * cell, cs * 0.6)
-        y += int(cs * 1.2)
-        for i, ch in enumerate("SMTWTFS"):
-            f = _font("sans", int(cs * 0.85), "SemiBold")
-            ops.append({"k": "text", "y": y, "s": ch, "font": f, "fill": "sub", "tr": 0,
-                        "x": x0 + i * cell - _tw(dr, ch, f) / 2, "a": 170})
-        y += int(cs * 1.6)
-        first = date(d.year, d.month, 1)
-        nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
-        offset = (first.weekday() + 1) % 7  # Sunday first
-        nf = _font("sans", int(cs * 1.05), "Regular")
-        bf = _font("sans", int(cs * 1.05), "Bold")
-        for n in range((nxt - first).days):
-            col, r = (offset + n) % 7, (offset + n) // 7
-            cur = first + timedelta(days=n)
-            f = bf if cur == d else nf
-            s_ = str(n + 1)
-            cx, ty = x0 + col * cell, y + r * row
-            ops.append({"k": "text", "y": ty, "s": s_, "font": f, "tr": 0, "x": cx - _tw(dr, s_, f) / 2,
-                        "fill": "accent" if cur == d else ("sub" if cur < d else "main"),
-                        "a": 255 if cur == d else (120 if cur < d else 230)})
-            if cur == d:  # a small dot under today
-                ops.append({"k": "dot", "cx": cx, "cy": ty + cs * 1.5, "r": cs * 0.13, "fill": "accent"})
-        y += int(((offset + (nxt - first).days - 1) // 7) * row + cs * 1.05)
-    if "weekcal" in extras:  # this week: Sunday to Saturday with dates; past faded, today marked
-        if y:
-            y += int(cs * 1.4)
-        sun = d - timedelta(days=(d.weekday() + 1) % 7)
-        sat = sun + timedelta(days=6)
-        rng_label = (f"{sun.strftime('%b')} {sun.day} – {sat.day}" if sun.month == sat.month
-                     else f"{sun.strftime('%b')} {sun.day} – {sat.strftime('%b')} {sat.day}")
-        caption(rng_label, "main")
-        cell = cs * 2.6
-        x0 = start(6 * cell, cs * 0.75)
-        y += int(cs * 1.2)
-        lf = _font("sans", int(cs * 0.85), "SemiBold")
-        for i, ch in enumerate("SMTWTFS"):
-            ops.append({"k": "text", "y": y, "s": ch, "font": lf, "fill": "sub", "tr": 0,
-                        "x": x0 + i * cell - _tw(dr, ch, lf) / 2, "a": 170})
-        y += int(cs * 1.6)
-        nf = _font("sans", int(cs * 1.25), "Regular")
-        bf = _font("sans", int(cs * 1.25), "Bold")
-        for i in range(7):
-            cur = sun + timedelta(days=i)
-            f = bf if cur == d else nf
-            s_ = str(cur.day)
-            cx = x0 + i * cell
-            ops.append({"k": "text", "y": y, "s": s_, "font": f, "tr": 0, "x": cx - _tw(dr, s_, f) / 2,
-                        "fill": "accent" if cur == d else ("sub" if cur < d else "main"),
-                        "a": 255 if cur == d else (120 if cur < d else 230)})
-            if cur == d:
-                ops.append({"k": "dot", "cx": cx, "cy": y + cs * 1.75, "r": cs * 0.14, "fill": "accent"})
-        y += int(cs * 2.0)
-    if "dots" in extras:  # the year: a row per month, a dot per day; past filled, today highlighted
-        if y:
-            y += int(cs * 1.4)
-        gap = u * 0.58 / 30
-        r = gap * 0.28
-        x0 = start(30 * gap, r)
-        for m in range(12):
-            nd = ((date(d.year + (m == 11), m % 12 + 2, 1) if m < 11 else date(d.year + 1, 1, 1)) - date(d.year, m + 1, 1)).days
-            for day_i in range(nd):
-                cur = date(d.year, m + 1, day_i + 1)
-                past = cur < d
-                ops.append({"k": "dot", "cx": x0 + day_i * gap, "cy": y + m * gap + gap / 2,
-                            "r": r * (1.7 if cur == d else 1), "fill": "accent" if cur == d else ("main" if past else "sub"),
-                            "a": 255 if cur == d else (200 if past else 70)})
-        y += int(12 * gap)
-        to_go = (date(d.year, 12, 31) - d).days
-        caption(f"Day {d.timetuple().tm_yday} · {to_go} to go")
-    if lastweek:  # last week's verse, small: the reference as a caption, then two lines at most
-        lt, lr = lastweek
-        if y:
-            y += int(cs * 0.4)
-        caption("A week ago · " + lr)
-        y += int(cs * 0.8)
-        lf = _font("verse", int(cs * 1.15), "Italic")
-        ll = _wrap_t(dr, lt, lf, u * 0.72)
-        if len(ll) > 2:
-            ll = ll[:2]
-            while ll[1] and _tw(dr, ll[1] + "…", lf) > u * 0.72:
-                ll[1] = ll[1].rsplit(" ", 1)[0] if " " in ll[1] else ""
-            ll[1] = ll[1].rstrip(",;:") + "…"
-        for line in ll:
-            op = {"k": "text", "y": y, "s": line, "font": lf, "fill": "sub", "tr": 0, "x": left, "a": 210}
-            ops.append(op)
+        def caption(s_, fill="sub"):
+            nonlocal y
+            s_ = s_.upper()
+            parts = s_.split(" · ") if " · " in s_ and _tw(dr, s_, cap) + tr * len(s_) > width * 0.88 else [s_]
+            for line in [ln for part in parts for ln in _wrap_t(dr, part, cap, width * 0.88)]:  # break at the dot first
+                if y:
+                    y += int(cs * 1.1)
+                _text(ops, y, line, cap, fill, tr, x=lx if lx is not None else (None if mid == w / 2 else mid - _tw(dr, line, cap) / 2))
+                y += cs
+
+        def marks(n, lit, r, gap):
+            nonlocal y
+            y += int(cs * 0.9)
+            x0_ = start((n - 1) * gap, r)
+            for i in range(n):
+                ops.append({"k": "dot", "cx": x0_ + i * gap, "cy": y + r, "r": r, "fill": "accent" if i < lit else "sub",
+                            "a": 255 if i < lit else 90})
+            y += 2 * r
+
+        def grid(cols, pad):
+            """Column spacing that spans the section exactly (first and last column inset by `pad`)."""
+            return (width - 2 * pad) / (cols - 1)
+
+        if with_series and series:
+            caption(series, "accent")
+        if "season" in keys:
+            label, dots = season_label(d)
+            caption(label)
+            if dots:
+                marks(dots[0], dots[1], cs * 0.32, min(cs * 1.3, grid(dots[0], cs * 0.32)))
+        if "countdown" in keys:
+            c = countdown_label(d)
+            if c:
+                caption(c)
+        if "week" in keys:
+            if y:
+                y += int(cs * 1.1)
+            days, today_i = "SMTWTFS", (d.weekday() + 1) % 7
+            gap = min(cs * 2.6, grid(7, cs * 0.45))
+            x0_ = start(6 * gap, cs * 0.45)
+            for i, ch in enumerate(days):
+                f = _font("sans", cs, "Bold" if i == today_i else "Regular")
+                cw = _tw(dr, ch, f)
+                _text(ops, y, ch, f, "accent" if i == today_i else "sub", 0, x=x0_ + i * gap - cw / 2)
+            y += cs
+        if "reading" in keys:
+            label, done = reading(d)
+            caption("Today's reading · " + label)
+            y += int(cs * 0.8)
+            bw = min(width, u * 0.6)
+            bx = start(bw)
+            ops.append({"k": "bar", "box": (bx, y, bx + bw, y + cs * 0.22), "fill": "sub", "a": 80})
+            ops.append({"k": "bar", "box": (bx, y, bx + bw * done, y + cs * 0.22), "fill": "accent"})
+            y += int(cs * 0.22)
+        if "month" in keys:  # a minimal month: name, S M T W T F S, the dates; past faded, today marked
+            if y:
+                y += int(cs * 1.4)
+            caption(d.strftime("%B"), "main")
+            cell = grid(7, cs * 0.6)
+            k = max(1.0, min(1.3, cell / (cs * 2.3)))  # a wide calendar gets slightly larger numbers
+            row = cs * 1.95 * k
+            x0_ = start(6 * cell, cs * 0.6)
+            y += int(cs * 1.2)
+            for i, ch in enumerate("SMTWTFS"):
+                f = _font("sans", int(cs * 0.85 * k), "SemiBold")
+                ops.append({"k": "text", "y": y, "s": ch, "font": f, "fill": "sub", "tr": 0,
+                            "x": x0_ + i * cell - _tw(dr, ch, f) / 2, "a": 170})
+            y += int(cs * 1.6 * k)
+            first = date(d.year, d.month, 1)
+            nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+            offset = (first.weekday() + 1) % 7  # Sunday first
+            nf = _font("sans", int(cs * 1.05 * k), "Regular")
+            bf = _font("sans", int(cs * 1.05 * k), "Bold")
+            for n_ in range((nxt - first).days):
+                col, r = (offset + n_) % 7, (offset + n_) // 7
+                cur = first + timedelta(days=n_)
+                f = bf if cur == d else nf
+                s_ = str(n_ + 1)
+                cx, ty = x0_ + col * cell, y + r * row
+                ops.append({"k": "text", "y": ty, "s": s_, "font": f, "tr": 0, "x": cx - _tw(dr, s_, f) / 2,
+                            "fill": "accent" if cur == d else ("sub" if cur < d else "main"),
+                            "a": 255 if cur == d else (120 if cur < d else 230)})
+                if cur == d:  # a small dot under today
+                    ops.append({"k": "dot", "cx": cx, "cy": ty + cs * 1.5 * k, "r": cs * 0.13 * k, "fill": "accent"})
+            y += int(((offset + (nxt - first).days - 1) // 7) * row + cs * 1.05 * k)
+        if "weekcal" in keys:  # this week: Sunday to Saturday with dates; past faded, today marked
+            if y:
+                y += int(cs * 1.4)
+            sun = d - timedelta(days=(d.weekday() + 1) % 7)
+            sat = sun + timedelta(days=6)
+            rng_label = (f"{sun.strftime('%b')} {sun.day} – {sat.day}" if sun.month == sat.month
+                         else f"{sun.strftime('%b')} {sun.day} – {sat.strftime('%b')} {sat.day}")
+            caption(rng_label, "main")
+            cell = grid(7, cs * 0.75)
+            x0_ = start(6 * cell, cs * 0.75)
+            y += int(cs * 1.2)
+            lf = _font("sans", int(cs * 0.85), "SemiBold")
+            for i, ch in enumerate("SMTWTFS"):
+                ops.append({"k": "text", "y": y, "s": ch, "font": lf, "fill": "sub", "tr": 0,
+                            "x": x0_ + i * cell - _tw(dr, ch, lf) / 2, "a": 170})
             y += int(cs * 1.6)
-        y -= int(cs * 0.45)
+            nf = _font("sans", int(cs * 1.25), "Regular")
+            bf = _font("sans", int(cs * 1.25), "Bold")
+            for i in range(7):
+                cur = sun + timedelta(days=i)
+                f = bf if cur == d else nf
+                s_ = str(cur.day)
+                cx = x0_ + i * cell
+                ops.append({"k": "text", "y": y, "s": s_, "font": f, "tr": 0, "x": cx - _tw(dr, s_, f) / 2,
+                            "fill": "accent" if cur == d else ("sub" if cur < d else "main"),
+                            "a": 255 if cur == d else (120 if cur < d else 230)})
+                if cur == d:
+                    ops.append({"k": "dot", "cx": cx, "cy": y + cs * 1.75, "r": cs * 0.14, "fill": "accent"})
+            y += int(cs * 2.0)
+        if "dots" in keys:  # the year: a row per month, a dot per day; past filled, today highlighted
+            if y:
+                y += int(cs * 1.4)
+            gap = min(u * 0.58 / 30, width / 30.5)
+            r = gap * 0.28
+            x0_ = start(30 * gap, r)
+            for m in range(12):
+                nd = ((date(d.year + (m == 11), m % 12 + 2, 1) if m < 11 else date(d.year + 1, 1, 1)) - date(d.year, m + 1, 1)).days
+                for day_i in range(nd):
+                    cur = date(d.year, m + 1, day_i + 1)
+                    past = cur < d
+                    ops.append({"k": "dot", "cx": x0_ + day_i * gap, "cy": y + m * gap + gap / 2,
+                                "r": r * (1.7 if cur == d else 1), "fill": "accent" if cur == d else ("main" if past else "sub"),
+                                "a": 255 if cur == d else (200 if past else 70)})
+            y += int(12 * gap)
+            to_go = (date(d.year, 12, 31) - d).days
+            caption(f"Day {d.timetuple().tm_yday} · {to_go} to go")
+        if "lastweek" in keys and lastweek:  # last week's verse, small: the reference as a caption, then two lines
+            lt, lr = lastweek
+            if y:
+                y += int(cs * 0.4)
+            caption("A week ago · " + lr)
+            y += int(cs * 0.8)
+            lf = _font("verse", int(cs * 1.15), "Italic")
+            lw = min(width, u * 0.72)
+            ll = _wrap_t(dr, lt, lf, lw)
+            if len(ll) > 2:
+                ll = ll[:2]
+                while ll[1] and _tw(dr, ll[1] + "…", lf) > lw:
+                    ll[1] = ll[1].rsplit(" ", 1)[0] if " " in ll[1] else ""
+                ll[1] = ll[1].rstrip(",;:") + "…"
+            for line in ll:
+                ops.append({"k": "text", "y": y, "s": line, "font": lf, "fill": "sub", "tr": 0,
+                            "x": lx if lx is not None else (None if mid == w / 2 else mid - _tw(dr, line, lf) / 2), "a": 210})
+                y += int(cs * 1.6)
+            y -= int(cs * 0.45)
+        if "note" in keys and note:
+            if y:
+                y += int(cs * 1.5)
+            nf = _font("display-italic", int(cs * 1.3))
+            for line in _wrap_t(dr, note, nf, min(width, u * 0.7))[:2]:
+                _text(ops, y, line, nf, "main", x=lx if lx is not None else (None if mid == w / 2 else mid - _tw(dr, line, nf) / 2))
+                y += int(cs * 1.7)
+            y -= int(cs * 0.4)
+        return ops, y
+
+    keys = [k for k in ("season", "countdown", "week", "reading", "month", "weekcal", "dots") if k in extras]
+    if period_week and "week" not in keys:
+        keys.insert(2, "week")
+    if lastweek:
+        keys.append("lastweek")
     if note:
-        if y:
-            y += int(cs * 1.5)
-        nf = _font("verse", int(cs * 1.25), "Italic") if False else _font("display-italic", int(cs * 1.3))
-        for line in _wrap_t(dr, note, nf, u * 0.7)[:2]:
-            _text(ops, y, line, nf, "main", x=left)
-            y += int(cs * 1.7)
-        y -= int(cs * 0.4)
-    return ops, y
+        keys.append("note")
+    width = x_r - x_l
+    rest = [k for k in keys if k != "month"]
+    if "month" not in keys or not rest:  # one stack across the whole measure
+        return section(keys, x_l if left is not None else x_l, width, left is None, with_series=True)
+
+    # the month on the left, everything else beside it on the right; the special-day line above both
+    ops, y = [], 0
+    if series:
+        top_ops, y = section([], x_l, width, left is None, with_series=True)
+        ops += top_ops
+        y += int(cs * 1.4)
+    g = width * 0.08
+    half = (width - g) / 2
+    m_ops, m_h = section(["month"], x_l, half, False)
+    r_ops, r_h = section(rest, x_l + half + g, half, False)
+    r_dy = max(0, (m_h - r_h) / 2) if r_h < m_h else 0  # the shorter column sits centered beside the taller
+    m_dy = max(0, (r_h - m_h) / 2) if m_h < r_h else 0
+    for o in m_ops:
+        ops.append(_shift_op(o, y + m_dy))
+    for o in r_ops:
+        ops.append(_shift_op(o, y + r_dy))
+    return ops, int(y + max(m_h, r_h))
+
+
+def _shift_op(o, dy):
+    """A band op moved down by dy (ops store y as 'y', 'cy' or a 'box')."""
+    o = dict(o)
+    if "y" in o:
+        o["y"] += dy
+    if "cy" in o:
+        o["cy"] += dy
+    if "box" in o:
+        b = o["box"]
+        o["box"] = (b[0], b[1] + dy, b[2], b[3] + dy)
+    return o
 
 
 NOTE_OK = re.compile(r"[^\w\s.,;:!?'’“”\"()&\-–—]")
