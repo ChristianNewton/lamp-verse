@@ -54,7 +54,7 @@ from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from zoneinfo import ZoneInfo
 
-from PIL import ImageStat, Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import ImageStat, Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 API = "https://api.youversion.com/v1"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1550,9 +1550,9 @@ def _flow(dr, segs, reg, bold, sp, avail, hot=None):
 
 
 def _home_passage(img, text, ref, ctx, color, shadow=False):
-    """In context's Home Screen (homepassage=1): the passage set in the top rows, where the visitor leaves the
-    Home Screen empty (iOS 18 lets apps sit anywhere), so app icons only ever sit on the plain softened photo.
-    Today's verse is crisp and bright; the verses around it faint and softly out of focus."""
+    """In context's Home Screen (homepassage=1), set in the top rows so the apps below sit on plain photo
+    (iOS 18 lets apps sit anywhere). Today's verse is large on its own lines; the scripture just before
+    and after it is small, faint and softly out of focus above and below, so it still reads as a passage."""
     w, h = img.size
     before, bnum, after, anum, cnum = (tuple(ctx) + ("",) * 5)[:5]
     left, width = w * 0.08, w * 0.84
@@ -1560,50 +1560,61 @@ def _home_passage(img, text, ref, ctx, color, shadow=False):
         width = min(width, h * 0.62)
         left = (w - width) / 2
     dr = ImageDraw.Draw(img)
-    bw, aw = before.split(), after.split()
+    top, bottom = h * 0.09, h * (0.41 if w < h * 0.8 else 0.37)
+    room = bottom - top
+    col = lambda i: (0.0, width)
 
-    def segs(nb, na):
-        b, a = bw[len(bw) - nb:] if nb else [], aw[:na]
-        if b and nb < len(bw):
-            b = ["…" + b[0]] + b[1:]
-        if a and na < len(aw):
-            a = a[:-1] + [a[-1].rstrip(",;:") + "…"]
-        out = [(bnum, True, True, False)] if b and bnum and nb == len(bw) else []
-        out += [(x, True, False, False) for x in b]
-        out += [(cnum.replace("-", "–"), False, True, True)] if cnum else []
-        out += [(x, False, False, True) for x in text.split()]
-        out += [(anum, True, True, False)] if a and anum else []
-        return out + [(x, True, False, False) for x in a]
-
-    nb, na = len(bw), len(aw)
-    # under the status bar, down to about the third row of apps; the rows below stay clear for icons
-    top, room = h * 0.09, h * (0.41 if w < h * 0.8 else 0.37) - h * 0.09
-    for size in range(int(w * 0.052), int(w * 0.036) - 1, -1):
-        reg, bold = _font("verse", size, "Regular"), _font("verse", int(size * 0.64), "Bold")
-        semi = _font("verse", size, "Medium")  # today's verse, a touch sturdier (a shadow muddied it on light skies)
-        lh, sp = int(size * 1.42), dr.textlength(" ", font=reg)
-        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width), semi)
-        if len(lines) * lh <= room:
+    # today's verse: as large as fits in about half the space
+    words = [(cnum.replace("-", "–"), False, True, True)] if cnum else []
+    words += [(x, False, False, True) for x in text.split()]
+    for big in range(int(w * 0.078), int(w * 0.044) - 1, -1):
+        vf, vb = _font("verse", big, "Medium"), _font("verse", int(big * 0.55), "Bold")
+        vlh, vsp = int(big * 1.3), dr.textlength(" ", font=vf)
+        vlines = _flow(dr, words, vf, vb, vsp, col, vf)
+        if len(vlines) * vlh <= room * 0.55:
             break
-    while len(lines) * lh > room and (nb or na):  # trim the neighbours from the far ends
-        nb, na = (nb - 1, na) if nb >= na and nb else (nb, na - 1)
-        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width), semi)
-    if len(lines) * lh > room:  # today's verse alone is long: let it run a little lower rather than shrink
-        room = len(lines) * lh
+
+    # the passage around it, small
+    small = max(14, int(w * 0.034))
+    sf, sb = _font("verse", small, "Regular"), _font("verse", int(small * 0.64), "Bold")
+    slh, ssp, gap = int(small * 1.45), dr.textlength(" ", font=sf), small * 0.9
+    rf = _font("verse", max(12, int(small * 0.85)), "Bold")
+    ref_h = small * 1.6
+    spare = max(0, int((room - len(vlines) * vlh - ref_h - 2 * gap) // slh))
+    blines = _flow(dr, ([(bnum, True, True, False)] if bnum else []) + [(x, True, False, False) for x in before.split()],
+                   sf, sb, ssp, col) if before else []
+    alines = _flow(dr, ([(anum, True, True, False)] if anum else []) + [(x, True, False, False) for x in after.split()],
+                   sf, sb, ssp, col) if after else []
+    nb = min(len(blines), spare // 2 if alines else spare)
+    na = min(len(alines), spare - nb)
+    nb = min(len(blines), spare - na)  # give any lines the other side can't use back
+    cut_b, cut_a = nb < len(blines), na < len(alines)
+    blines, alines = blines[len(blines) - nb:] if nb else [], alines[:na]
+
     faint, lit = Image.new("L", (w, h), 0), Image.new("L", (w, h), 0)
     fd, ld = ImageDraw.Draw(faint), ImageDraw.Draw(lit)
-    y0 = top
-    for i, line in enumerate(lines):
-        for (word, _f, isb, hot), x, wd in line:
-            f = bold if isb else semi if hot else reg
-            (ld if hot else fd).text((left + x, y0 + i * lh + (size * 0.1 if isb else 0)), word, font=f,
-                                     fill=250 if hot else 125)
-    rf = _font("verse", max(12, int(size * 0.72)), "Bold")
-    ld.text((left, y0 + len(lines) * lh + lh * 0.3), ref.upper(), font=rf, fill=200)
-    faint = faint.filter(ImageFilter.GaussianBlur(max(1.5, size * 0.08)))
-    if shadow:  # light text over a photo: a soft dark glow behind today's verse, like the clock's
-        glow = lit.filter(ImageFilter.GaussianBlur(size * 0.45)).point(lambda v: int(v * 0.6))
-        img.paste(Image.new("RGB", (w, h), "#000000"), (0, 0), glow)
+    block = (len(blines) * slh + (gap if blines else 0) + len(vlines) * vlh + (gap if alines else 0)
+             + len(alines) * slh + ref_h)
+    y = top + max(0, (room - block) / 2)
+
+    def put(pen, lines, lh, reg, bold, nudge, fill, lead="", tail=""):
+        nonlocal y
+        for i, line in enumerate(lines):
+            for j, ((word, _f, isb, _h), x, wd) in enumerate(line):
+                if lead and i == 0 and j == 0:  # hangs in the margin, so the line keeps its measure
+                    pen.text((left + x - dr.textlength(lead, font=reg), y), lead, font=reg, fill=fill)
+                if tail and i == len(lines) - 1 and j == len(line) - 1:
+                    word = word.rstrip(",;:") + tail
+                pen.text((left + x, y + (nudge if isb else 0)), word, font=bold if isb else reg, fill=fill)
+            y += lh
+
+    put(fd, blines, slh, sf, sb, small * 0.1, 135, lead="…" if cut_b else "")
+    y += gap if blines else 0
+    put(ld, vlines, vlh, vf, vb, big * 0.12, 250)
+    y += gap if alines else 0
+    put(fd, alines, slh, sf, sb, small * 0.1, 135, tail="…" if cut_a else "")
+    ld.text((left, y + small * 0.45), ref.upper(), font=rf, fill=200)
+    faint = faint.filter(ImageFilter.GaussianBlur(max(1.2, small * 0.06)))
     img.paste(Image.new("RGB", (w, h), color), (0, 0), ImageChops.lighter(faint, lit))
 
 
@@ -1888,7 +1899,14 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
 
     if home:  # Home Screen: the same background, softened and dimmed so app icons stay readable
         if theme in arts:
+            sharp = img
             img = img.filter(ImageFilter.GaussianBlur(w / 40))
+            if context is not None and text:  # the passage's photo stays sharp, fading to soft where apps begin
+                fade = Image.linear_gradient("L").resize((1, int(h * 0.08)))
+                mask = Image.new("L", (w, h), 0)
+                mask.paste(255, (0, 0, w, int(h * 0.39)))
+                mask.paste(ImageOps.invert(fade).resize((w, int(h * 0.08))), (0, int(h * 0.39)))
+                img = Image.composite(sharp, img, mask)
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
         if context is not None and text:  # In context: the whole passage, faint, behind the apps
             _home_passage(img, text, ref, context, fg_c)
