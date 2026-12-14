@@ -132,6 +132,21 @@
 
       <section class="card">
         <h2>Verse and extras</h2>
+        <div class="field">
+          <label for="source">Verses</label>
+          <select id="source">
+            <option value="">Verse of the Day</option>
+            <option value="own">A verse I choose…</option>
+            <option value="psalms">Psalms: a favorite verse each day</option>
+            <option value="proverbs">Proverbs: wisdom for each day</option>
+            <option value="promises">Promises of God</option>
+            <option value="jesus">Words of Jesus</option>
+          </select>
+        </div>
+        <div class="field hidden" id="own-field">
+          <label for="own">Your verse <small>(or several, separated with ;, one a day in turn)</small></label>
+          <input type="text" id="own" placeholder="John 3:16   or   Phil 4:13; Psalm 23:1" spellcheck="false">
+        </div>
         <div class="row">
           <div><label for="version">Translation</label><select id="version"><option value="">Default</option></select></div>
           <div><label for="tz">Time zone</label><input type="text" id="tz" spellcheck="false"></div>
@@ -145,6 +160,13 @@
           <label><input type="checkbox" data-cal="reading"> Bible in a year</label>
           <label><input type="checkbox" data-cal="lastweek"> A week ago</label>
           <label><input type="checkbox" id="week"> Same verse all week</label>
+        </div>
+        <div class="field">
+          <label for="ical">Calendars <small>(iCal links, up to four, one per line)</small></label>
+          <textarea id="ical" spellcheck="false" placeholder="webcal://… or https://….ics"></textarea>
+          <p class="msg" id="ical-msg">Wide sizes show the next three days hour by hour beside the verse; tall and square
+            sizes show today's events under it. The links are saved privately on the server; the picture link only
+            carries an id.</p>
         </div>
         <div class="field">
           <label for="other">Other settings <small>(kept from the link you loaded; see the README)</small></label>
@@ -178,7 +200,9 @@
     orbit: "Orbit", keyword: "Keyword", random: "Surprise me", fill: "Full page (wide screens)" };
   const PLAIN = { dark: "Dark", light: "Light", sepia: "Sepia", night: "Night", random: "Surprise me" };
   // what the form edits; everything else from a loaded link is kept in "Other settings"
-  const OWN = ["w", "h", "theme", "layout", "fill", "font", "textsize", "place", "bg", "fg", "accent", "version", "tz", "cal", "period"];
+  const OWN = ["w", "h", "theme", "layout", "fill", "font", "textsize", "place", "bg", "fg", "accent", "version", "tz", "cal", "period",
+               "plan", "verses", "agenda", "ah"];
+  let agendaId = "", agendaFor = "";  // the saved id that holds the calendar links, and the links it holds
   let personal = "";  // a /w/<id> link that was loaded
   const colorSet = new Set();  // which of fg, accent, bg are the visitor's own
 
@@ -222,14 +246,41 @@
     if ($("textsize").value) p.set("textsize", $("textsize").value);
     if ($("place").value) p.set("place", $("place").value);
     if ($("week").checked) p.set("period", "week");
+    if ($("source").value === "own") { if ($("own").value.trim()) p.set("verses", $("own").value.trim()); }
+    else if ($("source").value) p.set("plan", $("source").value);
     const cal = [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
     if (cal.length) p.set("cal", cal.join(","));
     for (const [k, v] of new URLSearchParams($("other").value.trim().replace(/^[?&]+/, ""))) if (!OWN.includes(k) && v !== "") p.append(k, v);
     if ($("colors-on").checked)  // only the colors that were loaded or changed
       for (const k of colorSet) if (!(k === "bg" && $("clear").checked)) p.set(k, $(k).value.slice(1));
     if ($("clear").checked) p.set("bg", "none");
+    const ical = icalValue();
+    if (ical && agendaId && ical === agendaFor) {
+      p.set("agenda", agendaId);
+      p.set("ah", [...ical].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).slice(-4));
+    }
     return p;
   }
+
+  const icalValue = () => $("ical").value.split(/\s+/).filter(x => /^(https?|webcal):\/\/\S+$/i.test(x)).slice(0, 4).join(" ");
+  // calendars are looked up through a saved wallpaper (so the iCal links never sit in a picture's link):
+  // a pasted /w/<id> keeps its own; new or changed links are saved under a new id of their own
+  async function saveCalendars() {
+    const ical = icalValue();
+    if (!ical) { agendaId = agendaFor = ""; $("ical-msg").className = "msg"; return build(); }
+    if (ical === agendaFor && agendaId) return build();
+    $("ical-msg").className = "msg"; $("ical-msg").textContent = "Saving your calendars…";
+    try {
+      const r = await fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { ical, calphone: "1", tz: $("tz").value.trim() } }) });
+      if (!r.ok) throw new Error();
+      agendaId = (await r.json()).id; agendaFor = ical;
+      $("ical-msg").className = "msg good"; $("ical-msg").textContent = "Saved. The link below now includes your calendars.";
+    } catch { $("ical-msg").className = "msg bad"; $("ical-msg").textContent = "Couldn't save the calendars just now. Try again in a minute."; }
+    build();
+  }
+  $("ical").onchange = saveCalendars;
+  $("ical").oninput = () => {};  // saved on change (leaving the box), not on every keystroke
 
   let timer, shown = "";
   function build() {
@@ -248,6 +299,7 @@
       : wide ? "Wide: the verse sits in a column (Position picks where) with the picture around it."
       : squareish ? "Square-ish: the verse sits in a column in the middle." : "Tall: laid out like a phone Lock Screen, with room left for a clock at the top.";
     $("place").disabled = !wide;
+    $("own-field").classList.toggle("hidden", $("source").value !== "own");
     $("bg-wrap").classList.toggle("hidden", $("clear").checked);
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -274,6 +326,8 @@
     const cal = get("cal").split(",");
     document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
     $("week").checked = get("period") === "week";
+    if (get("verses")) { $("source").value = "own"; $("own").value = get("verses"); }
+    else $("source").value = [...$("source").options].some(o => o.value === get("plan")) ? get("plan") : "";
     $("clear").checked = get("bg") === "none";
     const own = ["fg", "accent", "bg"].filter(k => /^[0-9a-f]{6}$/i.test(get(k)));
     $("colors-on").checked = own.length > 0;
@@ -290,7 +344,7 @@
     msg.className = "msg"; msg.textContent = "";
     let u;
     try { u = new URL($("from").value.trim(), location.origin); } catch { msg.className = "msg bad"; msg.textContent = "That isn't a link."; return; }
-    personal = "";
+    personal = ""; agendaId = agendaFor = ""; $("ical").value = "";
     const m = u.pathname.match(/^\/w\/([A-Za-z0-9_-]+)(?:\.json)?(?:\/(\d{3,4})x(\d{3,4}))?/);
     try {
       if (m) {  // a saved wallpaper: start from its settings
@@ -299,8 +353,9 @@
         const j = await r.json();
         const q = new URLSearchParams(j.settings);
         if (m[2]) { q.set("w", m[2]); q.set("h", m[3]); }
-        if (j.settings.ical) q.set("agenda", m[1]);  // its Mac calendar, looked up by id (wide sizes only)
+        if (j.settings.ical) { agendaId = m[1]; agendaFor = j.settings.ical; }
         apply(q);
+        $("ical").value = (j.settings.ical || "").split(/\s+/).join("\n");
         personal = `${location.origin}/w/${m[1]}`;
         msg.className = "msg good"; msg.textContent = "Loaded your saved wallpaper's settings.";
       } else if (/\/(verse|home)\.png$|\/today\.json$/.test(u.pathname) || u.search) {
@@ -311,6 +366,11 @@
           if (r.ok) { const j = await r.json(); for (const [k, v] of Object.entries(j.settings)) if (!q.has(k)) q.set(k, v); personal = `${location.origin}/w/${q.get("id")}`; }
         }
         apply(q);
+        agendaId = agendaFor = ""; $("ical").value = "";
+        if (q.get("agenda")) {  // a picture link with calendars: find which ones
+          const r = await fetch(`/w/${q.get("agenda")}.json`);
+          if (r.ok) { const j = await r.json(); if (j.settings.ical) { agendaId = q.get("agenda"); agendaFor = j.settings.ical; $("ical").value = agendaFor.split(/\s+/).join("\n"); } }
+        }
         msg.className = "msg good"; msg.textContent = "Loaded.";
       } else throw new Error("That doesn't look like a Lamp link.");
     } catch (e) { msg.className = "msg bad"; msg.textContent = e.message || "Couldn't load that link."; }
