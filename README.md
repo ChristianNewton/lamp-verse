@@ -235,6 +235,16 @@ preview, and starts from any Lamp link pasted into it (`/verse.png?…`, `/today
 `/link.html?from=<link>` opens with one loaded. It also takes a chosen verse or plan, and calendars (saved
 privately under an id of their own, like the site does), and can download today's picture.
 
+### Stats
+
+`/stats.html` (unlinked) is a dashboard of anonymous daily counts (in `DEFAULT_TZ`) plus health: pulls of saved
+links (`/w/<id>`, by screen) and how many different saved links that was; static `/verse.png` links in use
+(the CDN caches each until midnight, so these are links, not every fetch); new saved links; and the most used
+backgrounds, layouts, extras, translations, verse sources and chosen verses. Requests from Lamp's own pages
+aren't counted, and a saved link's picture (`via=w`) isn't counted twice. No IPs are stored; counts are kept 400
+days in the store under `st:<day>:…`. It reads `/stats.json?days=30`; set `LAMP_STATS_KEY` in Vercel to require
+`?key=` (the page asks for it once and remembers it).
+
 ### Health
 
 `/health.html` (unlinked) shows whether the verse is coming through, any rate limit, the store, and the last 15

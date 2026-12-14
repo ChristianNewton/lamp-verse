@@ -80,6 +80,9 @@ class Dev(SimpleHTTPRequestHandler):
         if u.path == "/status.json":  # same rewrite as vercel.json
             self.path = "/api/wallpaper?status=1&" + u.query
             return wallpaper.handler.do_GET(self)
+        if u.path == "/stats.json":  # same rewrite as vercel.json
+            self.path = "/api/wallpaper?stats=1&" + u.query
+            return wallpaper.handler.do_GET(self)
         if u.path == "/today.json":  # same rewrite as vercel.json
             self.path = "/api/wallpaper?today=1&" + u.query
             return wallpaper.handler.do_GET(self)
@@ -104,6 +107,7 @@ class Dev(SimpleHTTPRequestHandler):
             self.wfile.write(body)
         elif u.path in ("/verse.png", "/api/wallpaper"):
             png, _ = wallpaper.build(urllib.parse.parse_qs(u.query))
+            wallpaper.count_static(urllib.parse.parse_qs(u.query), self.headers)
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg" if png[:2] == b"\xff\xd8" else "image/png")
             self.send_header("Cache-Control", "no-store")

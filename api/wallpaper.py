@@ -170,6 +170,132 @@ _failed_at = {}  # id -> time of last failed lookup, so a blip is retried after 
 _failed_why = {}  # id -> last error, shown by /status.json
 
 
+# ---- usage counts, by day (in DEFAULT_TZ), anonymous: no IPs, no settings stored beyond tallies.
+# A "pull" is a device fetching a saved link (/w/<id>…): the Shortcut, MacroDroid or a Mac each morning.
+# Static /verse.png links are cached by the CDN until midnight, so for those Lamp sees one draw per link
+# (and CDN region) a day: their count is "links in use", not every fetch.
+STATS_DAYS = 400
+
+
+def _redis_pipe(cmds):
+    """Several commands in one round trip (Upstash /pipeline); one at a time on the local file store."""
+    conf = _redis_conf()
+    if conf:
+        req = urllib.request.Request(conf[0] + "/pipeline", data=json.dumps([[str(c) for c in cmd] for cmd in cmds]).encode(),
+                                     method="POST", headers={"Authorization": f"Bearer {conf[1]}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return [x.get("result") for x in json.load(r)]
+    return [_redis(*cmd) for cmd in cmds]
+
+
+def _stat_day(d=None):
+    return (d or datetime.now(ZoneInfo(DEFAULT_TZ)).date()).isoformat()
+
+
+def _from_site(headers):
+    """Requests from Lamp's own pages (previews, idea pictures) aren't usage."""
+    ref = urllib.parse.urlparse((headers or {}).get("Referer") or "").hostname or ""
+    host = ((headers or {}).get("Host") or "").split(":")[0]
+    return bool(ref) and (ref == host or ref.endswith("christiannewton.com"))
+
+
+def _tally(settings, day):
+    """HINCRBY commands for what a wallpaper uses: background, layout, extras, translation, verses."""
+    out = []
+    add = lambda h, k: out.append(("HINCRBY", f"st:{day}:{h}", str(k)[:60], 1))  # noqa: E731
+    add("theme", settings.get("theme", "dark") if settings.get("theme") != "photo" else "your photo")
+    add("layout", "full page" if settings.get("fill") == "1" else settings.get("layout", "classic"))
+    for x in [c for c in (settings.get("cal") or "").split(",") if c] or ["none"]:
+        add("extra", x)
+    if settings.get("homepassage") == "1":
+        add("extra", "home screen verse")
+    if settings.get("ical"):
+        add("extra", "calendar")
+    add("version", settings.get("version", "default"))
+    if settings.get("verses"):
+        add("source", "own verses")
+        for ref in [r.strip() for r in re.split(r"[;\n|]", settings["verses"]) if r.strip()][:10]:
+            add("verse", ref.title())
+    else:
+        add("source", settings.get("plan") or "verse of the day")
+    return out
+
+
+def count_pull(wid, what, size, headers):
+    """A saved link was fetched."""
+    if _from_site(headers) or not storage_enabled():
+        return
+    try:
+        day = _stat_day()
+        m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size or "")
+        w, h = (int(m.group(1)), int(m.group(2))) if m else (1, 2)
+        kind = ("data" if what == "json" else "home screen" if what == "home"
+                else "mac" if w > h * 1.2 else "ipad" if w > h * 0.8 else "lock screen")
+        cmds = [("INCR", f"st:{day}:pulls"), ("SADD", f"st:{day}:ids", wid), ("HINCRBY", f"st:{day}:kind", kind, 1)]
+        if what != "home":  # one tally per morning, not one per screen
+            cmds += _tally(load_settings(wid), day)
+        keys = {c[1] for c in cmds}
+        _redis_pipe(cmds + [("EXPIRE", k, STATS_DAYS * 86400) for k in keys])
+    except Exception as e:  # noqa: BLE001  counting never gets in the way of a wallpaper
+        print("lamp: count failed:", repr(e))
+
+
+def count_static(qs, headers):
+    """A static /verse.png link was drawn (once a day per link and CDN region; see above)."""
+    q = {k: v[0] for k, v in qs.items()}
+    if q.get("via") == "w" or _from_site(headers) or not storage_enabled():
+        return
+    try:
+        day = _stat_day()
+        norm = urllib.parse.urlencode(sorted((k, v) for k, v in q.items() if k not in ("rv", "date", "_data")))
+        link = f"{zlib.crc32(norm.encode()):08x}"
+        w, h = _num(q.get("w"), 1206, 600, 3456), _num(q.get("h"), 2622, 1000, 3200)
+        kind = "home screen" if q.get("screen") == "home" else ""
+        cmds = [("INCR", f"st:{day}:static"), ("SADD", f"st:{day}:slinks", link),
+                ("HINCRBY", f"st:{day}:skind", "transparent" if q.get("bg") == "none" else
+                 "home screen" if kind == "home screen" else "wide" if w > h * 1.2 else "square" if w > h * 0.8 else "tall", 1)]
+        if q.get("screen") != "home":
+            cmds += _tally(q, day)
+        keys = {c[1] for c in cmds}
+        _redis_pipe(cmds + [("EXPIRE", k, STATS_DAYS * 86400) for k in keys])
+    except Exception as e:  # noqa: BLE001
+        print("lamp: count failed:", repr(e))
+
+
+def stats(days=30):
+    """/stats.json: daily counts and what's most used, for /stats.html."""
+    days = max(1, min(int(days), 365))
+    today = datetime.now(ZoneInfo(DEFAULT_TZ)).date()
+    ds = [(today - timedelta(days=i)).isoformat() for i in range(days)][::-1]
+    per = ("pulls", "ids", "static", "slinks", "new")
+    hashes = ("kind", "skind", "theme", "layout", "extra", "version", "source", "verse")
+    cmds = []
+    for d in ds:
+        cmds += [("GET", f"st:{d}:pulls"), ("SCARD", f"st:{d}:ids"), ("GET", f"st:{d}:static"),
+                 ("SCARD", f"st:{d}:slinks"), ("GET", f"st:{d}:new")]
+        cmds += [("HGETALL", f"st:{d}:{hh}") for hh in hashes]
+    res = _redis_pipe(cmds + [("GET", "st:saved_total")])
+    daily, tops, i = [], {hh: {} for hh in hashes}, 0
+    for d in ds:
+        row = {"day": d}
+        for k in per:
+            row[k] = int(res[i] or 0)
+            i += 1
+        for hh in hashes:
+            flat = res[i] or []
+            if isinstance(flat, dict):
+                flat = [x for kv in flat.items() for x in kv]
+            for k, n in zip(flat[::2], flat[1::2]):
+                tops[hh][k] = tops[hh].get(k, 0) + int(n)
+            if hh in ("kind", "skind"):
+                row[hh] = dict(zip(flat[::2], map(int, flat[1::2])))
+            i += 1
+        daily.append(row)
+    rank = lambda dct, n=12: sorted(dct.items(), key=lambda kv: -kv[1])[:n]  # noqa: E731
+    return {"days": daily, "top": {hh: rank(v) for hh, v in tops.items()},
+            "saved_total": int(res[-1] or 0), "health": health(), "tz": DEFAULT_TZ}
+
+
 _health_last = {"verse_ok": 0}
 
 
@@ -3673,6 +3799,18 @@ def _redis(*cmd):
             db[key] = str(cmd[2])
         elif op == "INCR":
             db[key] = str(int(db.get(key, "0")) + 1)
+        elif op in ("SADD", "HINCRBY"):
+            v = json.loads(db.get(key) or ("[]" if op == "SADD" else "{}"))
+            if op == "SADD":
+                v = sorted(set(v) | {str(x) for x in cmd[2:]})
+            else:
+                v[str(cmd[2])] = v.get(str(cmd[2]), 0) + int(cmd[3])
+            db[key] = json.dumps(v)
+        elif op == "SCARD":
+            return len(json.loads(db.get(key) or "[]"))
+        elif op == "HGETALL":
+            v = json.loads(db.get(key) or "{}")
+            return [x for k_, n in v.items() for x in (k_, str(n))]
         elif op == "EXPIRE":
             return 1
         elif op == "TTL":
@@ -3846,6 +3984,11 @@ def save_settings(raw, wid=None, ip=""):
         for _ in range(5):
             wid = new_id()
             if _redis("SET", f"w:{wid}", "{}", "NX", "EX", KEEP):
+                try:
+                    _redis_pipe([("INCR", f"st:{_stat_day()}:new"), ("EXPIRE", f"st:{_stat_day()}:new", STATS_DAYS * 86400),
+                                 ("INCR", "st:saved_total")])
+                except Exception as e:  # noqa: BLE001
+                    print("lamp: count failed:", repr(e))
                 break
         else:
             raise RuntimeError("couldn't create an id")
@@ -3887,6 +4030,7 @@ def links_for(settings, base, date_param="", wid=""):
         p.append(("ah", f"{zlib.crc32(settings['ical'].encode()) & 0xffff:04x}"))  # a new link, a new picture
     if date_param:
         p.append(("date", date_param))
+    p.append(("via", "w"))  # a saved link's picture: counted at /w/, not again as a static link
     lock = f"{base}/verse.png?" + urllib.parse.urlencode(p)
     # the Home Screen always gets the matching softened background (the Shortcut always sets it)
     out = {"lock": lock, "home": lock + "&screen=home", "night": ""}
@@ -4195,6 +4339,7 @@ class handler(BaseHTTPRequestHandler):
                 except KeyError:
                     return self._send(404, b"This Lamp link wasn't found. Make a new one at the website.",
                                       "text/plain")
+                count_pull(qs["wid"][0], what, qs.get("size", [""])[0], self.headers)
                 if what == "json":
                     return self._send(200, json.dumps(out).encode(), cache="public, max-age=0, s-maxage=30")
                 # send the phone on to the shared, CDN-cached image for these settings
@@ -4224,7 +4369,7 @@ class handler(BaseHTTPRequestHandler):
                 data["image"] = f"{base}/w/{wid}" if wid else f"{base}/verse.png?" + urllib.parse.urlencode(img)
                 return self._send(200, json.dumps(data).encode(), "application/json",
                                   f"public, max-age=300, s-maxage={max(60, ttl)}")
-            if "versions" in qs or "status" in qs or "themes" in qs or "history" in qs or "verse" in qs:
+            if "versions" in qs or "status" in qs or "themes" in qs or "history" in qs or "verse" in qs or "stats" in qs:
                 if "_data" in qs:
                     data, cache = json.loads(qs["_data"][0]), "no-store"
                 elif "verse" in qs:  # /verse.json -> one day's verse, cached by the CDN for a year
@@ -4237,6 +4382,11 @@ class handler(BaseHTTPRequestHandler):
                     cache = "public, max-age=600, s-maxage=21600" if data else "no-store"
                 elif "themes" in qs:  # /themes.json -> photo styles, for the landing page swatches
                     data, cache = {"photos": list(PHOTOS), "groups": PHOTO_GROUPS, "personal": storage_enabled()}, "public, max-age=3600, s-maxage=3600"
+                elif "stats" in qs:  # /stats.json -> usage by day, for /stats.html (LAMP_STATS_KEY guards it if set)
+                    key = os.environ.get("LAMP_STATS_KEY")
+                    if key and qs.get("key", [""])[0] != key:
+                        return self._send(403, b'{"error": "add ?key="}', "application/json")
+                    data, cache = stats(qs.get("days", ["30"])[0] if qs.get("days", [""])[0].isdigit() else 30), "no-store"
                 elif "status" in qs:  # /status.json -> setup check, never cached
                     # ?health=1: just the quick health record, for /health.html (no API calls)
                     data, cache = (health() if "health" in qs else status(full="full" in qs)), "no-store"
@@ -4252,6 +4402,7 @@ class handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
             png, ttl = build(qs)
+            count_static(qs, self.headers)
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg" if png[:2] == b"\xff\xd8" else "image/png")
             # CDN caches until local midnight, so the API is hit about once a day per variant

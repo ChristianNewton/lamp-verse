@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Lamp · Stats</title>
+<link rel="icon" href="/favicon.png">
+<style>
+  /* For the person running Lamp: who's using it and how, and whether it's healthy. Not linked from the site. */
+  .viz-root {
+    color-scheme: dark;
+    --night: #0F1220; --surface-1: #171B2E; --raised: #20253B; --hair: #2E3450; --grid: #262c44;
+    --text-primary: #F3EEE6; --text-secondary: #A7A3B8; --wick: #F5A35C;
+    --series-1: #338ced;  /* categorical slot 1 (dark): pulls, and every ranked bar */
+    --series-2: #e76624;  /* categorical slot 2 (dark): distinct saved links */
+    --good: #8FD3A8; --warn: #F2C46B; --bad: #FF8A7A;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; --mono: ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--night); color: var(--text-primary); font: 15px/1.5 var(--sans); }
+  .page { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; justify-content: space-between; margin-bottom: 18px; }
+  h1 { font-size: 24px; margin: 0; }
+  .lede { color: var(--text-secondary); margin: 2px 0 0; font-size: 14px; }
+  a { color: var(--wick); }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  .seg { display: inline-flex; background: var(--surface-1); border: 1px solid var(--hair); border-radius: 10px; padding: 3px; }
+  .seg button { font: inherit; font-size: 13px; border: 0; background: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+  .seg button[aria-pressed=true] { background: var(--raised); color: var(--text-primary); }
+  button:focus-visible { outline: 2px solid var(--wick); outline-offset: 1px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .tile, .card { background: var(--surface-1); border: 1px solid var(--hair); border-radius: 14px; padding: 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 13px; }
+  .tile .num { font-size: 32px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .note { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-secondary); margin: 0 0 2px; font-weight: 600; }
+  .card .hint { color: var(--text-secondary); font-size: 12px; margin: 0 0 10px; }
+  .row2 { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 820px) { .row2 { grid-template-columns: 1fr; } }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin: 0 0 6px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; }
+  .legend i.line { height: 2px; border-radius: 1px; vertical-align: 3px; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--text-secondary); font: 11px var(--sans); }
+  .tip { position: fixed; pointer-events: none; background: var(--raised); border: 1px solid var(--hair); border-radius: 8px;
+    padding: 8px 10px; font-size: 12px; line-height: 1.5; box-shadow: 0 6px 24px #0008; z-index: 9; display: none; white-space: nowrap; }
+  .tip b { font-weight: 600; }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .rank { list-style: none; margin: 0; padding: 0; }
+  .rank li { display: grid; grid-template-columns: minmax(90px, 40%) 1fr auto; gap: 10px; align-items: center; font-size: 13px; padding: 3px 0; }
+  .rank .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank .bar { height: 10px; background: var(--hair); border-radius: 0 4px 4px 0; overflow: hidden; }
+  .rank .bar span { display: block; height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; }
+  .rank .n { color: var(--text-secondary); font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+  .empty { color: var(--text-secondary); font-size: 13px; }
+  .health { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .health .big { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .health .big::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--text-secondary); }
+  .health .ok .big::before { background: var(--good); } .health .warn .big::before { background: var(--warn); } .health .bad .big::before { background: var(--bad); }
+  .health .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 8px; border-top: 1px solid var(--hair); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 600; }
+  details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
+  .keybox { display: none; gap: 8px; margin: 0 0 16px; }
+  .keybox input { background: var(--raised); color: var(--text-primary); border: 1px solid var(--hair); border-radius: 8px; padding: 8px 10px; font: inherit; }
+  .keybox button, .ghost { font: inherit; font-size: 13px; border-radius: 8px; border: 1px solid var(--hair); background: var(--surface-1); color: var(--text-primary); padding: 8px 12px; cursor: pointer; }
+  h3.section { font-size: 16px; margin: 22px 0 10px; }
+</style>
+</head>
+<body class="viz-root">
+<main class="page">
+  <header>
+    <div>
+      <h1>Lamp stats</h1>
+      <p class="lede">Anonymous counts by day (Arizona time). No IPs or personal details are kept. <a href="/">Back to Lamp</a></p>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Range">
+        <button type="button" data-days="7">7 days</button><button type="button" data-days="30" aria-pressed="true">30 days</button><button type="button" data-days="90">90 days</button>
+      </div>
+      <button type="button" class="ghost" id="refresh">Refresh</button>
+    </div>
+  </header>
+  <div class="keybox" id="keybox"><input type="password" id="key" placeholder="Stats key" autocomplete="off"><button type="button" id="key-go">Open</button></div>
+
+  <section class="tiles" aria-label="Today">
+    <div class="tile"><div class="label">Pulls today</div><div class="num" id="t-pulls">–</div><div class="note" id="t-pulls-n"></div></div>
+    <div class="tile"><div class="label">Saved links pulled today</div><div class="num" id="t-ids">–</div><div class="note" id="t-ids-n"></div></div>
+    <div class="tile"><div class="label">Static links in use today</div><div class="num" id="t-static">–</div><div class="note">distinct links drawn</div></div>
+    <div class="tile"><div class="label">New saved links</div><div class="num" id="t-new">–</div><div class="note" id="t-new-n"></div></div>
+  </section>
+
+  <div class="row2">
+    <section class="card">
+      <h2>Saved links, by day</h2>
+      <p class="hint">Every fetch of a /w/ link (each morning's run, each screen), and how many different saved links that was.</p>
+      <div class="legend"><span><i style="background:var(--series-1)"></i>Pulls</span><span><i class="line" style="background:var(--series-2)"></i>Different saved links</span></div>
+      <div id="c-daily"></div>
+      <details><summary>Show as a table</summary><div id="tbl"></div></details>
+    </section>
+    <section class="card">
+      <h2>Static links, by day</h2>
+      <p class="hint">Different /verse.png links drawn. The CDN keeps each one until midnight, so this counts links in use, not every fetch.</p>
+      <div id="c-static"></div>
+    </section>
+  </div>
+
+  <h3 class="section">What people use <small style="color:var(--text-secondary);font-weight:400" id="range-note"></small></h3>
+  <div class="grid3">
+    <section class="card"><h2>Backgrounds</h2><p class="hint">Saved and static links, once a day each</p><ul class="rank" id="r-theme"></ul></section>
+    <section class="card"><h2>Layouts</h2><p class="hint">&nbsp;</p><ul class="rank" id="r-layout"></ul></section>
+    <section class="card"><h2>Extras</h2><p class="hint">Calendars, Home Screen verse and the rest</p><ul class="rank" id="r-extra"></ul></section>
+    <section class="card"><h2>Devices</h2><p class="hint">Saved-link pulls by screen</p><ul class="rank" id="r-kind"></ul></section>
+    <section class="card"><h2>Verses</h2><p class="hint">Where the words come from</p><ul class="rank" id="r-source"></ul></section>
+    <section class="card"><h2>Chosen verses</h2><p class="hint">From “A verse I choose”</p><ul class="rank" id="r-verse"></ul></section>
+    <section class="card"><h2>Translations</h2><p class="hint">&nbsp;</p><ul class="rank" id="r-version"></ul></section>
+    <section class="card"><h2>Static link shapes</h2><p class="hint">Dashboards and screens</p><ul class="rank" id="r-skind"></ul></section>
+  </div>
+
+  <h3 class="section">Health <small style="font-weight:400"><a href="/health.html">Details</a></small></h3>
+  <div class="health">
+    <div class="card" id="h-verse"><h2>Verse of the Day</h2><div class="big">Checking…</div><div class="sub"></div></div>
+    <div class="card" id="h-limit"><h2>YouVersion limit</h2><div class="big">Checking…</div><div class="sub"></div></div>
+    <div class="card" id="h-store"><h2>Saved links store</h2><div class="big">Checking…</div><div class="sub"></div></div>
+    <div class="card" id="h-cal"><h2>Calendars</h2><div class="big">Checking…</div><div class="sub"></div></div>
+  </div>
+</main>
+<div class="tip" id="tip" role="status"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => Number(n || 0).toLocaleString();
+  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const dayLabel = (d) => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  let days = 30, versions = {};
+  const NAMES = {  // friendlier names for stored values
+    layout: { classic: "Classic", quiet: "Quiet", editorial: "Editorial", context: "In context", elegant: "Elegant", bold: "Bold",
+      collage: "Collage", framed: "Framed", statement: "Statement", sideways: "Sideways", lettered: "Lettered", orbit: "Orbit",
+      keyword: "Keyword", random: "Surprise me" },
+    extra: { month: "Month calendar", weekcal: "Week calendar", dots: "Year in dots", season: "Church season", countdown: "Countdown",
+      reading: "Bible in a year", lastweek: "A week ago", week: "Week", none: "None" },
+    source: { psalms: "Psalms", proverbs: "Proverbs", promises: "Promises of God", jesus: "Words of Jesus", awakeaz: "Awake AZ" },
+  };
+  const nice = (kind, k) => (NAMES[kind] || {})[k] || (kind === "version" ? versions[k] || k : kind === "theme" && k === "random" ? "Surprise me" : k.charAt(0).toUpperCase() + k.slice(1));
+
+  fetch("/versions.json").then(r => r.json()).then(l => { for (const v of l) versions[v.id] = v.abbreviation; }).catch(() => {});
+
+  // ---- tooltip: follows the pointer, flips at the edges
+  const tip = $("tip");
+  function showTip(e, html) {
+    tip.innerHTML = html; tip.style.display = "block";
+    const r = tip.getBoundingClientRect();
+    let x = e.clientX + 14, y = e.clientY + 14;
+    if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
+    if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+  const hideTip = () => (tip.style.display = "none");
+
+  // ---- a bar chart by day, with an optional line on the same count axis; hover a day for its numbers
+  function dayChart(el, rows, bar, line) {
+    const W = Math.max(300, Math.round($(el).clientWidth || 600)), H = 230, L = 36, R = 8, T = 10, B = 26;  // drawn at the card's size
+    const max = Math.max(1, ...rows.map(r => Math.max(r[bar.key], line ? r[line.key] : 0)));
+    const step = Math.pow(10, Math.floor(Math.log10(max)));
+    const nice = [1, 2, 2.5, 5, 10].map(m => m * step).find(s => max / s <= 5) || step * 10;
+    const top = Math.ceil(max / nice) * nice;
+    const y = (v) => T + (H - T - B) * (1 - v / top);
+    const bw = (W - L - R) / rows.length, gap = Math.min(2, bw * 0.2);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(bar.name)} by day">`;
+    for (let v = 0; v <= top; v += nice)
+      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+    const every = Math.ceil(rows.length / Math.max(3, Math.floor((W - L) / 64)));  // a date label every ~64px
+    rows.forEach((r, i) => {
+      const x = L + i * bw, h = y(0) - y(r[bar.key]);
+      if (h > 0) {  // 4px rounded top, square at the baseline
+        const rr = Math.min(4, h, (bw - gap) / 2), x0 = x + gap / 2, x1 = x + bw - gap / 2, yt = y(r[bar.key]), yb = y(0);
+        s += `<path d="M${x0},${yb} V${yt + rr} Q${x0},${yt} ${x0 + rr},${yt} H${x1 - rr} Q${x1},${yt} ${x1},${yt + rr} V${yb} Z" fill="var(--series-1)"/>`;
+      }
+      if ((i % every === 0 && rows.length - 1 - i >= every * 0.6) || i === rows.length - 1) s += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${dayLabel(r.day)}</text>`;
+      s += `<rect class="hit" data-i="${i}" x="${x}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent"/>`;
+    });
+    if (line) {
+      const pts = rows.map((r, i) => `${L + i * bw + bw / 2},${y(r[line.key])}`).join(" ");
+      s += `<polyline points="${pts}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linejoin="round" pointer-events="none"/>`;
+      if (rows.length <= 31) rows.forEach((r, i) => (s += `<circle cx="${L + i * bw + bw / 2}" cy="${y(r[line.key])}" r="3" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2" pointer-events="none"/>`));
+    }
+    s += `<line id="${el}-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--text-secondary)" stroke-width="1" opacity="0" pointer-events="none"/></svg>`;
+    $(el).innerHTML = s;
+    const cross = $(el + "-x");
+    $(el).querySelectorAll(".hit").forEach(h => {
+      h.onmousemove = (e) => {
+        const r = rows[+h.dataset.i], cx = +h.getAttribute("x") + bw / 2;
+        cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("opacity", ".5");
+        showTip(e, `<b>${dayLabel(r.day)}</b><br><i style="background:var(--series-1)"></i>${bar.name}: ${fmt(r[bar.key])}` +
+          (line ? `<br><i style="background:var(--series-2)"></i>${line.name}: ${fmt(r[line.key])}` : "") +
+          (bar.extra ? bar.extra(r) : ""));
+      };
+      h.onmouseleave = () => { hideTip(); cross.setAttribute("opacity", "0"); };
+    });
+  }
+
+  function rank(el, pairs, kind) {
+    if (!pairs || !pairs.length) { $(el).innerHTML = '<li class="empty">Nothing yet.</li>'; return; }
+    const max = pairs[0][1], total = pairs.reduce((a, p) => a + p[1], 0);
+    $(el).innerHTML = pairs.slice(0, 8).map(([k, n]) =>
+      `<li title="${esc(nice(kind, k))}: ${fmt(n)} (${Math.round(n / total * 100)}%)"><span class="name">${esc(nice(kind, k))}</span>` +
+      `<span class="bar"><span style="width:${Math.max(2, n / max * 100)}%"></span></span><span class="n">${fmt(n)}</span></li>`).join("");
+  }
+
+  function healthCard(id, cls, big, sub) {
+    $(id).className = "card " + cls;
+    $(id).querySelector(".big").textContent = big;
+    $(id).querySelector(".sub").textContent = sub || "";
+  }
+  const hoursAgo = (t) => { const d = new Date((t || "").replace("Z", ":00Z")); return isNaN(d) ? Infinity : (Date.now() - d) / 36e5; };
+  const when = (t) => { const d = new Date((t || "").replace("Z", ":00Z")); return isNaN(d) ? "never" : d.toLocaleString(); };
+
+  async function load() {
+    const key = localStorage.getItem("lampStatsKey") || "";
+    const r = await fetch(`/stats.json?days=${days}${key ? "&key=" + encodeURIComponent(key) : ""}`, { cache: "no-store" });
+    if (r.status === 403) { $("keybox").style.display = "flex"; return; }
+    $("keybox").style.display = "none";
+    const j = await r.json(), rows = j.days, t = rows[rows.length - 1], y = rows[rows.length - 2] || {};
+    const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+    const delta = (a, b) => b ? `so far · ${fmt(b)} yesterday` : "so far today";
+    // today is still going: shown beside all of yesterday
+    $("t-pulls").textContent = fmt(t.pulls); $("t-pulls-n").textContent = delta(t.pulls, y.pulls);
+    $("t-ids").textContent = fmt(t.ids); $("t-ids-n").textContent = delta(t.ids, y.ids);
+    $("t-static").textContent = fmt(t.slinks);
+    $("t-new").textContent = fmt(sum("new")); $("t-new-n").textContent = `in ${days} days · ${fmt(j.saved_total)} since counting began`;
+    $("range-note").textContent = `· last ${days} days`;
+    dayChart("c-daily", rows, { key: "pulls", name: "Pulls", extra: (r) => {
+      const k = Object.entries(r.kind || {}).sort((a, b) => b[1] - a[1]);
+      return k.length ? "<br>" + k.map(([n, v]) => `${esc(nice("kind", n))} ${fmt(v)}`).join(" · ") : ""; } },
+      { key: "ids", name: "Different saved links" });
+    dayChart("c-static", rows, { key: "slinks", name: "Static links" });
+    $("tbl").innerHTML = `<table><tr><th>Day</th><th>Pulls</th><th>Saved links</th><th>Static links</th><th>New saved</th></tr>${
+      rows.slice().reverse().map(r => `<tr><td>${dayLabel(r.day)}</td><td>${fmt(r.pulls)}</td><td>${fmt(r.ids)}</td><td>${fmt(r.slinks)}</td><td>${fmt(r.new)}</td></tr>`).join("")}</table>`;
+    for (const k of ["theme", "layout", "extra", "kind", "source", "verse", "version", "skind"]) rank("r-" + k, j.top[k], k);
+    const h = j.health || {}, hrs = hoursAgo(h.verse_ok);
+    healthCard("h-verse", hrs < 26 ? "ok" : hrs < 72 ? "warn" : "bad", hrs === Infinity ? "Not seen yet" : hrs < 26 ? "Coming through" : "Not lately", `Last fetched ${when(h.verse_ok)}`);
+    healthCard("h-limit", h.rate_limited ? "warn" : "ok", h.rate_limited ? "Cooling down" : "OK", h.rate_limited ? String(h.rate_limited) : "No rate limit right now");
+    healthCard("h-store", h.store === "none" || h.store_error ? "bad" : "ok", h.store_error ? "Store error" : h.store === "redis" ? "Connected" : h.store === "file" ? "Local file" : "Off", h.store_error || "");
+    const ce = (h.calendar_errors || []).filter(e => hoursAgo(e.t) < 24).length, fb = (h.fallbacks || []).filter(e => hoursAgo(e.t) < 24).length;
+    healthCard("h-cal", ce ? "warn" : "ok", ce ? `${ce} calendar error${ce > 1 ? "s" : ""} today` : "No calendar errors today", fb ? `${fb} built-in verse fallback${fb > 1 ? "s" : ""} today` : "");
+  }
+
+  document.querySelectorAll("[data-days]").forEach(b => b.onclick = () => {
+    days = +b.dataset.days;
+    document.querySelectorAll("[data-days]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    load();
+  });
+  $("refresh").onclick = load;
+  let resizing; addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(load, 250); });
+  $("key-go").onclick = () => { localStorage.setItem("lampStatsKey", $("key").value); load(); };
+  load();
+</script>
+</body>
+</html>
