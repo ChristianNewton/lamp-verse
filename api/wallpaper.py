@@ -1527,6 +1527,27 @@ def _lay_collage(dr, text, ref, w, box):
     return ops, block_h, rs
 
 
+def _flow(dr, segs, reg, bold, sp, avail):
+    """Break (word, faint, bold, hot, ...) segments into lines; avail(i) -> (indent, width) of line i.
+    A verse number (bold segment) never ends a line: it moves down with the word after it.
+    Returns lines of (seg, x, width) with x counted from the line's indent."""
+    lines, cur, x = [], [], 0.0
+    ind, width = avail(0)
+    for i, seg in enumerate(segs):
+        wd = dr.textlength(seg[0], font=bold if seg[2] else reg)
+        need = wd
+        if seg[2] and i + 1 < len(segs) and not segs[i + 1][2]:
+            need += sp + dr.textlength(segs[i + 1][0], font=reg)
+        if cur and x + need > width:
+            lines.append(cur)
+            cur, x = [], 0.0
+            ind, width = avail(len(lines))
+        cur.append((seg, ind + x, wd))
+        x += wd + sp
+    lines.append(cur)
+    return lines
+
+
 def _lay_context(dr, text, ref, w, box):
     """Like a sermon slide: the verse before and after, faint, today's bright with inline verse
     numbers, and its key phrase in a marker box. Without neighbours it is just the verse."""
@@ -1535,7 +1556,8 @@ def _lay_context(dr, text, ref, w, box):
     H, left, width = box[3] - box[1], w * 0.10, w * 0.80
     bw = before.split()
     if len(bw) > 22:
-        bw = ["…"] + bw[-22:]
+        bw = ["…" + bw[-22]] + bw[-21:]  # the ellipsis rides on its first word; the verse number would mislead
+        bnum = ""
     aw = after.split()
     if len(aw) > 18:
         aw = aw[:18]
@@ -1566,16 +1588,7 @@ def _lay_context(dr, text, ref, w, box):
     for s in range(int(w * 0.062), 15, -1):
         reg, bold = _font("verse", s, "Regular"), _font("verse", int(s * 0.8), "Bold")
         lh, sp = int(s * 1.32), dr.textlength(" ", font=reg)
-        lines, cur, x = [], [], 0.0
-        for seg in segs:
-            f = bold if seg[2] else reg
-            wd = dr.textlength(seg[0], font=f)
-            if cur and x + wd > width:
-                lines.append(cur)
-                cur, x = [], 0.0
-            cur.append((seg, x, wd))
-            x += wd + sp
-        lines.append(cur)
+        lines = _flow(dr, segs, reg, bold, sp, lambda i: (0.0, width))
         rs, gap = max(16, int(s * 0.62)), int(s * 1.1)
         block = lh * len(lines) + gap + rs
         if block <= H:
@@ -1609,10 +1622,289 @@ def _lay_context(dr, text, ref, w, box):
     return ops, block, s
 
 
+def _lay_page(dr, text, ref, w, box):
+    """An open printed Bible: book and chapter over a thin rule, then two columns of small serif, with a
+    drop-cap chapter number when the text starts at verse 1. Today's verse is bright with an accent
+    number and underline; the verses around it are faint. Without neighbours it is just the verse."""
+    ctx = getattr(_font_swap, "context", None) or ("", "", "", "", "")
+    before, bnum, after, anum, cnum = (list(ctx) + [""] * 5)[:5]
+    H, tot, gut = box[3] - box[1], w * 0.84, w * 0.05
+    left0, colw = (w - tot) / 2, (tot - gut) / 2
+    m = re.match(r"^(.+?)\s+(\d+)(?::|$)", ref)
+    head = f"{m.group(1)} {m.group(2)}" if m else ref
+    chap = m.group(2) if m else ""
+    if not cnum and ":" in ref:
+        cnum = ref.split(":", 1)[1].strip()
+    bw, aw, vw = before.split(), after.split(), text.split()
+    cstart = int(re.match(r"\d+", cnum).group()) if re.match(r"\d+", cnum or "") else 0
+    dropcap = bool(chap) and ((bw and bnum == "1") or (not bw and cstart == 1))
+    has_ctx = bool(bw or aw)
+
+    def build(nb, na):
+        segs = []
+        b = bw[len(bw) - nb:] if nb else []
+        a = aw[:na]
+        if b and nb < len(bw):
+            b = ["…" + b[0]] + b[1:]
+        if b and bnum and nb == len(bw) and not dropcap:
+            segs.append((bnum, True, True, False))
+        segs += [(x, True, False, False) for x in b]
+        if cnum and (b or a or True) and not (dropcap and not b and cstart == 1 and "-" not in cnum):
+            segs.append((cnum.replace("-", "–"), False, True, False))
+        segs += [(x, False, False, True) for x in vw]  # hot = today's words
+        if a and anum:
+            segs.append((anum, True, True, False))
+        a = list(a)
+        if a and na < len(aw):
+            a[-1] += "…"
+        segs += [(x, True, False, False) for x in a]
+        return segs
+
+    hs = int(w * 0.027)
+    head_f = _font("sans", hs, "SemiBold")
+    top_h = int(hs * 3.3)
+    start = int(w * (0.036 if has_ctx else 0.05))
+    cols = 2 if has_ctx else 1
+    cw = colw if has_ctx else tot * 0.92
+    for s in range(start, 13, -1):
+        reg, bold = _font("verse", s, "Regular"), _font("verse", int(s * 0.64), "Bold")
+        lh, sp = int(s * 1.5), dr.textlength(" ", font=reg)
+        nmax = max(3, int((H - top_h - lh * 2) // lh))
+        dcf = _font("verse", 100, "Bold")
+        if dropcap:
+            capH = reg.getbbox("H")[3] - reg.getbbox("H")[1]
+            bb = dcf.getbbox(chap)
+            dcs = int(100 * (2 * lh + capH) / max(1, bb[3] - bb[1]))
+            dcf = _font("verse", dcs, "Bold")
+            dcw = dr.textlength(chap, font=dcf) + s * 0.4
+        else:
+            dcw = 0
+        avail = lambda i: ((dcw, cw - dcw) if (dropcap and i < 3) else (0.0, cw))  # noqa: E731
+        if _flow(dr, build(0, 0), reg, bold, sp, avail).__len__() <= nmax * cols:
+            break
+    nb, na = len(bw), len(aw)
+    lines = _flow(dr, build(nb, na), reg, bold, sp, avail)
+    while len(lines) > nmax * cols and (nb or na):  # trim the neighbours evenly until it fits
+        if nb >= na and nb:
+            nb -= 1
+        elif na:
+            na -= 1
+        lines = _flow(dr, build(nb, na), reg, bold, sp, avail)
+    if dropcap and bw and nb < len(bw):  # the page no longer starts at verse 1: no chapter number
+        dropcap = False
+        lines = _flow(dr, build(nb, na), reg, bold, sp, avail)
+        while len(lines) > nmax * cols and (nb or na):
+            if nb >= na and nb:
+                nb -= 1
+            elif na:
+                na -= 1
+            lines = _flow(dr, build(nb, na), reg, bold, sp, avail)
+    if cols == 2:
+        per = max((len(lines) + 1) // 2, 3 if dropcap else 1)
+        colsl = [lines[:per], lines[per:]]
+    else:
+        colsl = [lines]
+    nrows = max(len(c) for c in colsl)
+    ops = []
+    _text(ops, 0, head.upper(), head_f, "sub", hs * 0.22)
+    ops.append({"k": "line", "y": int(hs * 1.9), "half": tot / 2, "width": max(2, w // 600), "fill": "sub", "a": 255})
+    y0 = top_h
+    if dropcap:
+        capH = reg.getbbox("H")
+        ops.append({"k": "text", "y": y0 + capH[1] - dcf.getbbox(chap)[1], "s": chap, "font": dcf,
+                    "fill": "accent", "tr": 0, "x": left0})
+    nf = _font("verse", int(s * 0.64), "Bold")
+    for ci, col in enumerate(colsl):
+        cx = left0 + ci * (colw + gut) if has_ctx else left0 + (tot - cw) / 2
+        for li, line in enumerate(col):
+            y = y0 + li * lh
+            run = None
+            for seg, x, wd in line:
+                word, faint, isb, hot = seg
+                if isb:
+                    op = {"k": "text", "y": y + int(s * 0.1), "s": word, "font": bold, "fill": "sub" if faint else "accent",
+                          "tr": 0, "x": cx + x}
+                else:
+                    op = {"k": "text", "y": y, "s": word, "font": reg, "fill": "sub" if faint else "main", "tr": 0,
+                          "x": cx + x}
+                if faint:
+                    op["a"] = 95
+                ops.append(op)
+                if hot:
+                    run = [run[0] if run else x, x + wd]
+            if run:
+                ops.append({"k": "bar", "fill": "accent", "r": 1,
+                            "box": (cx + run[0], y + int(s * 1.2), cx + run[1], y + int(s * 1.2) + max(2, int(s * 0.07)))})
+    ry = y0 + nrows * lh + int(s * 0.5)
+    rs = max(14, int(s * 0.78))
+    rf = _font("verse", rs, "Regular")
+    ops.append({"k": "text", "y": ry, "s": ref, "font": rf, "fill": "sub", "tr": 0, "x": left0 + tot - _tw(dr, ref, rf)})
+    return ops, ry + int(rs * 1.4), s
+
+
+def _lay_margin(dr, text, ref, w, box):
+    """A study Bible: the verse set left, its key word underlined by hand, and the same word written
+    in the margin in brush script with a small arrow back to it."""
+    H, left, width = box[3] - box[1], w * 0.08, w * 0.62
+    rs = max(14, int(w * 0.024))
+    key = _keyword(text) or ""
+    for s in range(int(w * 0.06), 15, -1):
+        f = _font("verse", s, "Regular")
+        lines = _wrap_t(dr, text, f, width)
+        lh = int(s * 1.4)
+        block = lh * len(lines) + int(s * 0.9) + rs
+        if block <= H:
+            break
+    ops = []
+    for i, line in enumerate(lines):
+        _text(ops, i * lh, line, f, "main", x=left)
+    kw = [_bare(x) for x in key.split()]
+    hit = None  # (line, x0, x1)
+    if kw:
+        for i, line in enumerate(lines):
+            ws = line.split()
+            for j in range(len(ws) - len(kw) + 1):
+                if [_bare(x) for x in ws[j:j + len(kw)]] == kw:
+                    x0 = left + _tw(dr, " ".join(ws[:j]) + (" " if j else ""), f)
+                    seg = " ".join(ws[j:j + len(kw)])
+                    seg_t = re.sub(r"[^\w’']+$", "", seg)  # no trailing punctuation under the line
+                    hit = (i, x0, x0 + _tw(dr, seg_t, f))
+                    break
+            if hit:
+                break
+    if hit:
+        i, x0, x1 = hit
+        yb = i * lh + int(s * 1.16)
+        sw = max(3, int(0.06 * s))
+        pts = [(x0 - s * 0.04 + (x1 - x0 + s * 0.1) * t / 12,
+                yb + math.sin(math.pi * t / 12) * s * 0.07 - (t / 12) * s * 0.05) for t in range(13)]
+        ops.append({"k": "poly", "pts": pts, "width": sw, "fill": "accent"})
+        # the note: brush script in the right margin, tilted up, sized to the margin
+        mx0, mx1 = w * 0.72, w * 0.94
+        bf0 = _font("brush", 100)
+        ns = int(100 * (mx1 - mx0) / max(1, _tw(dr, key, bf0)) * 0.93)
+        ns = max(int(w * 0.04), min(int(w * 0.085), ns))
+        tile = _rotate(_text_tile(key, _font("brush", ns)), 8)
+        if tile.width > mx1 - mx0:
+            tile = tile.resize((int(mx1 - mx0), max(1, int(tile.height * (mx1 - mx0) / tile.width))), Image.LANCZOS)
+        ay0 = i * lh + s * 0.62  # level with the middle of the underlined word's line
+        tx, ty = mx0 + (mx1 - mx0 - tile.width) / 2, ay0 - tile.height * 0.5
+        ops.append({"k": "tile", "img": tile, "x": tx, "y": ty, "fill": "accent"})
+        # a short curved arrow from the note to the end of that line, like a real margin note (it never
+        # crosses the words; the underline marks the word itself)
+        ax0 = tx - w * 0.012
+        ax1, ay1 = left + _tw(dr, lines[i], f) + s * 0.3, i * lh + s * 0.62
+        if ax0 - ax1 < w * 0.03:  # the line runs almost to the margin: start the arrow just under the note
+            ax0, ay0 = tx + tile.width * 0.2, ty + tile.height * 0.95
+        cx_, cy_ = (ax0 + ax1) / 2, max(ay0, ay1) + s * 0.25
+        apts = []
+        for t in range(17):
+            u = t / 16
+            apts.append(((1 - u) ** 2 * ax0 + 2 * u * (1 - u) * cx_ + u * u * ax1,
+                         (1 - u) ** 2 * ay0 + 2 * u * (1 - u) * cy_ + u * u * ay1))
+        aw_ = max(3, int(w * 0.004))
+        ops.append({"k": "poly", "pts": apts, "width": aw_, "fill": "accent"})
+        dxv, dyv = apts[-1][0] - apts[-4][0], apts[-1][1] - apts[-4][1]
+        ang, hl = math.atan2(dyv, dxv), w * 0.026
+        for da in (2.6, -2.6):
+            ops.append({"k": "poly", "width": aw_, "fill": "accent",
+                        "pts": [(ax1, ay1), (ax1 + hl * math.cos(ang + da), ay1 + hl * math.sin(ang + da))]})
+        block = max(block, int(ty + tile.height) + 4)
+    ry = lh * len(lines) + int(s * 0.9)
+    _text(ops, ry, ref.upper(), _font("sans", rs, "SemiBold"), "sub", rs * 0.18, x=left)
+    return ops, max(block, ry + rs), s
+
+
+def _lay_card(dr, text, ref, w, box):
+    """A lined index card resting on the background, slightly tilted, with the key phrase in yellow
+    highlighter and the reference handwritten in blue ink. Colors are the card's own, not the theme's."""
+    H = box[3] - box[1]
+    cw = min(int(w * 0.82), int(H * 1.12))  # a short box (iPad with a calendar) gets a smaller card, not a flat strip
+    padl, padr = int(cw * 0.15), int(cw * 0.07)
+    avail = cw - padl - padr
+    _, phrase, _ = _emphasis(text)
+    pl = [_bare(x) for x in phrase.split()] if phrase and len(phrase) < len(text.strip()) - 1 else []
+    ink = (0x2A, 0x2A, 0x33, 255)
+    sh = int(cw * 0.12)
+    for s in range(int(w * 0.060), 15, -1):
+        f = _font("verse", s, "Regular")
+        lines = _wrap_t(dr, text, f, avail)
+        lh = int(s * 1.55)
+        ch = max(min(int(cw * 0.58), int(H * 0.96) - 2 * sh), int(lh * (len(lines) + 2.6) + s * 0.8))
+        if ch + 2 * sh <= H * 0.96:
+            break
+    asc = f.getmetrics()[0]
+    rf = _font("brush", int(s * 0.95))
+    S = 2  # draw at 2x so rules and edges stay crisp after the tilt
+    card = Image.new("RGB", (cw * S, ch * S), "#F6F1E4")
+    cd = ImageDraw.Draw(card)
+    lw = max(1, round(w / 800)) * S
+    red_y = int(lh * 1.15)
+    for k in range(0, 40):
+        ry = red_y + (k + 1) * lh
+        if ry > ch - lh * 0.3:
+            break
+        cd.line([(0, ry * S), (cw * S, ry * S)], fill="#9DB4D6", width=lw)
+    cd.line([(0, red_y * S), (cw * S, red_y * S)], fill="#D9686B", width=lw)
+    cd.line([(int(padl * 0.62) * S, 0), (int(padl * 0.62) * S, ch * S)], fill="#E39A9C", width=lw)
+    # highlighter, multiplied over the paper so the rules and ink show through
+    hi = Image.new("RGB", card.size, "#FFFFFF")
+    hd = ImageDraw.Draw(hi)
+    words_hot, idx = [], 0
+    allw = text.split()
+    hot = [False] * len(allw)
+    if pl:
+        for i in range(len(allw) - len(pl) + 1):
+            if [_bare(x) for x in allw[i:i + len(pl)]] == pl:
+                hot[i:i + len(pl)] = [True] * len(pl)
+                break
+    sp = dr.textlength(" ", font=f)
+    for li, line in enumerate(lines):
+        base = red_y + (li + 1) * lh - 3
+        x = padl
+        run = None
+        for wd in line.split():
+            ww = dr.textlength(wd, font=f)
+            if hot[idx]:
+                run = [run[0] if run else x, x + ww]
+            idx += 1
+            x += ww + sp
+        if run:
+            hd.rounded_rectangle([(run[0] - s * 0.1) * S, (base - s * 0.92) * S, (run[1] + s * 0.1) * S, (base + s * 0.2) * S],
+                                 radius=int(s * 0.12 * S), fill="#F7E27A")
+    card = ImageChops.multiply(card, hi)
+    cd = ImageDraw.Draw(card)
+    fS = _font("verse", s * S, "Regular")
+    for li, line in enumerate(lines):
+        base = red_y + (li + 1) * lh - 3
+        cd.text((padl * S, base * S), line, font=fS, fill=ink, anchor="ls")
+    rfS = _font("brush", int(s * 0.95) * S)
+    rb = red_y + (len(lines) + 2) * lh - 3
+    cd.text(((cw - int(cw * 0.06)) * S, min(rb, ch - int(lh * 0.35)) * S), ref, font=rfS, fill="#2C4A8A", anchor="rs")
+    card = card.resize((cw, ch), Image.LANCZOS)
+    rgba = card.convert("RGBA")
+    r = int(cw * 0.008)
+    corner = Image.new("L", (cw * 4, ch * 4), 0)
+    ImageDraw.Draw(corner).rounded_rectangle([0, 0, cw * 4 - 1, ch * 4 - 1], radius=r * 4, fill=255)
+    rgba.putalpha(corner.resize((cw, ch), Image.LANCZOS))
+    canvas = Image.new("RGBA", (cw + 2 * sh, ch + 2 * sh), (0, 0, 0, 0))
+    shadow = Image.new("L", canvas.size, 0)
+    ImageDraw.Draw(shadow).rounded_rectangle([sh, sh + int(cw * 0.022), sh + cw, sh + ch + int(cw * 0.022)],
+                                             radius=r, fill=95)
+    canvas.putalpha(shadow.filter(ImageFilter.GaussianBlur(cw * 0.022)))
+    canvas.alpha_composite(rgba, (sh, sh))
+    canvas = canvas.rotate(2.5, expand=True, resample=Image.BICUBIC)
+    bb = canvas.getchannel("A").point(lambda v: 255 if v > 3 else 0).getbbox()
+    canvas = canvas.crop(bb)
+    ops = [{"k": "image", "img": canvas, "x": (w - canvas.width) / 2, "y": 0, "fill": "shape"}]
+    return ops, canvas.height, s
+
+
 LAYOUTS = {"classic": _lay_classic, "framed": _lay_framed, "bold": _lay_bold, "elegant": _lay_elegant,
            "statement": _lay_statement, "sideways": _lay_sideways, "lettered": _lay_lettered,
            "orbit": _lay_orbit, "keyword": _lay_keyword, "quiet": _lay_quiet, "editorial": _lay_editorial,
-           "collage": _lay_collage, "context": _lay_context}
+           "collage": _lay_collage, "context": _lay_context,
+           "page": _lay_page, "margin": _lay_margin, "card": _lay_card}
 
 
 def _hgradient(w, h, c1, c2):
@@ -1682,6 +1974,8 @@ def _draw_ops(masks, ops, oy):
                 d.text((x, oy + op["y"]), op["s"], font=op["font"], fill=op.get("a", 255), anchor="la")
         elif k == "tile":  # a pre-rendered (maybe rotated) grayscale image, placed by its top-left
             _paste_max(m, op["img"], op["x"], oy + op["y"])
+        elif k == "image":  # a finished RGBA picture (pasted by render); only its alpha is measured here
+            _paste_max(m, op["img"].getchannel("A"), op["x"], oy + op["y"])
         elif k == "line":
             y = oy + op["y"]
             d.line([(w / 2 - op["half"], y), (w / 2 + op["half"], y)], fill=255, width=op["width"])
@@ -1792,12 +2086,11 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         _font_swap.context = None
     oy = box[1] + max(0, (box[3] - box[1] - block_h) // 2)
 
-    masks = {k: Image.new("L", (w, h), 0) for k in ("main", "sub", "accent")}
+    masks = {k: Image.new("L", (w, h), 0) for k in ("main", "sub", "accent", "shape")}  # shape: pictures, measured not painted
     _draw_ops(masks, ops, oy)
-    if textsize in ("small", "large"):  # scale the drawn verse about its center
+    if textsize in ("small", "large") and layout != "card":  # scale the drawn verse about its center
         size = int(size * _scale_text(masks, w, box, 0.84 if textsize == "small" else 1.2))
-    if band:
-        _place_band(masks, band, w, h, int(h * top), band_y, layout)
+    dy = _place_band(masks, band, w, h, int(h * top), band_y, layout) if band else 0
     if dx:  # move the column into the middle of the wide picture
         for k, m in masks.items():
             wide = Image.new("L", (full_w, h), 0)
@@ -1808,6 +2101,10 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         union = ImageChops.lighter(ImageChops.lighter(masks["main"], masks["sub"]), masks["accent"])
         halo = union.filter(ImageFilter.GaussianBlur(max(size, 20) * 0.28)).point(lambda v: int(v * 0.42))
         img.paste(Image.new("RGB", (w, h), "#000000"), (0, 0), halo)
+    for op in ops:  # pictures (the index card) go on the background, under the text masks
+        if op["k"] == "image":
+            im = op["img"]
+            img.paste(im.convert("RGB"), (int(round(dx + op["x"])), int(round(oy + dy + op["y"]))), im.getchannel("A"))
     img.paste(Image.new("RGB", (w, h), fg_c), (0, 0), masks["main"])
     img.paste(Image.new("RGB", (w, h), muted), (0, 0), masks["sub"])
     if masks["accent"].getbbox():
@@ -1833,7 +2130,7 @@ def _place_band(masks, band, w, h, top_y, band_y, layout):
     v, b = _ink(masks), _ink(bm)
     if not v or not b:
         _draw_ops(masks, band, band_y)
-        return
+        return 0
     gap = int(w * 0.08)
     vh, bh = v[3] - v[1], b[3] - b[1]
     lo, hi = top_y, band_y + b[3]
@@ -1849,6 +2146,7 @@ def _place_band(masks, band, w, h, top_y, band_y, layout):
         moved.paste(m, (0, dy))
         masks[k] = moved
     _draw_ops(masks, band, g_top + vh + gap - b[1])
+    return dy
 
 
 def _calm_spot(img, spots, col_w):
@@ -2009,7 +2307,7 @@ def countdown_label(d):
     return ""
 
 
-LEFT_LAYOUTS = ("quiet", "editorial", "context")  # left-aligned layouts: the calendar lines up under them
+LEFT_LAYOUTS = ("quiet", "editorial", "context", "margin")  # left-aligned layouts: the calendar lines up under them
 
 
 def _band(dr, w, h, d, extras, note, period_week, series="", left=None):
@@ -2281,9 +2579,10 @@ _ctx_cache = {}  # (date, version, passage) -> context tuple
 _NO_CTX = ("", "", "", "", "")
 
 
-def fetch_context(d, version, passage=None):
+def fetch_context(d, version, passage=None, span=1):
     """(before, before_num, after, after_num, cur_num): the verses either side of today's, for the
-    'In context' layout. A side that can't be fetched (or a range across chapters) is empty."""
+    'In context' layout (span=1) or up to span verses each side for 'Bible page' (span=4; a range comes back
+    as one text, numbered by its first verse). A side that can't be fetched is empty."""
     if not passage:
         day = d.timetuple().tm_yday
         if day not in _votd:
@@ -2303,25 +2602,34 @@ def fetch_context(d, version, passage=None):
         except Exception as e:  # noqa: BLE001
             print("lamp: context verse unavailable:", repr(e))
             return ""
-    before = side(v - 1) if v > 1 else ""
-    after = side(end + 1)
-    return before, str(v - 1) if before else "", after, str(end + 1) if after else "", cur
+    if span <= 1:
+        before = side(v - 1) if v > 1 else ""
+        after = side(end + 1)
+        return before, str(v - 1) if before else "", after, str(end + 1) if after else "", cur
+    b0, before, after = max(1, v - span), "", ""
+    if v > 1:
+        before = side(f"{b0}-{v - 1}" if b0 < v - 1 else b0)
+    try:
+        after = _clean(_passage(version, f"{book}.{ch}.{end + 1}-{end + span}")[0])
+    except Exception:  # noqa: BLE001  runs past the end of the chapter: just the next verse
+        after = side(end + 1)
+    return before, str(b0) if before else "", after, str(end + 1) if after else "", cur
 
 
-def _verse_context(d, version, passage=None):
+def _verse_context(d, version, passage=None, span=1):
     """Neighbouring verses, from memory, else the CDN's copy, else YouVersion. Never raises."""
     try:
-        key = (d, version, passage)
+        key = (d, version, passage, span)
         if key not in _ctx_cache:
             for k in [k for k in _ctx_cache if k[0] != d]:
                 del _ctx_cache[k]
             hit = _cdn("/verse.json", {"date": d.isoformat(), "version": version,
-                                       "passage": passage or "", "context": "1"})
+                                       "passage": passage or "", "context": str(span)})
             if hit and "cur_num" in hit:
                 _ctx_cache[key] = (hit.get("before", ""), hit.get("before_num", ""), hit.get("after", ""),
                                    hit.get("after_num", ""), hit.get("cur_num", ""))
             else:
-                _ctx_cache[key] = fetch_context(d, version, passage)
+                _ctx_cache[key] = fetch_context(d, version, passage, span)
         return _ctx_cache[key]
     except Exception as e:  # noqa: BLE001
         print("lamp: context unavailable:", repr(e))
@@ -2397,7 +2705,7 @@ FALLBACK_VERSES = [
 ]
 
 RANDOM_THEMES = ["dark", "night", "sepia"]  # plus every photo style; the drawn styles are retired
-RANDOM_LAYOUTS = [k for k in LAYOUTS if k not in ("classic", "context")]
+RANDOM_LAYOUTS = [k for k in LAYOUTS if k not in ("classic", "context", "page")]  # page needs the network
 
 
 def _daily(options, day, salt):
@@ -2510,8 +2818,8 @@ def build(qs):
             text, ref = FALLBACK_VERSES[seed % len(FALLBACK_VERSES)]
             ttl = 300
 
-    if layout == "context" and real:
-        opts["context"] = _verse_context(anchor, version, passage)
+    if layout in ("context", "page") and real:
+        opts["context"] = _verse_context(anchor, version, passage, 4 if layout == "page" else 1)
     return render(text, ref, **opts), ttl
 
 
@@ -2563,8 +2871,8 @@ def verse_json(qs):
         raise ValueError("bad passage")
     text, ref = fetch_verse(d, version, passage or None)
     out = {"date": d.isoformat(), "version": version, "passage": passage, "text": text, "ref": ref}
-    if q.get("context") == "1":
-        b, bn, a, an, cn = fetch_context(d, version, passage or None)
+    if q.get("context") in ("1", "4"):
+        b, bn, a, an, cn = fetch_context(d, version, passage or None, int(q["context"]))
         out.update(before=b, before_num=bn, after=a, after_num=an, cur_num=cn)
     return out
 
