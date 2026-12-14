@@ -77,6 +77,9 @@ class Dev(SimpleHTTPRequestHandler):
         if u.path == "/qr.png":
             self.path = "/api/wallpaper?qr=1&" + u.query
             return wallpaper.handler.do_GET(self)
+        if u.path == "/today.json":  # same rewrite as vercel.json
+            self.path = "/api/wallpaper?today=1&" + u.query
+            return wallpaper.handler.do_GET(self)
         if u.path == "/verse.json":
             try:
                 body = json.dumps(wallpaper.verse_json(urllib.parse.parse_qs(u.query))).encode()

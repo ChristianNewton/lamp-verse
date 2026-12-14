@@ -45,7 +45,7 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 | `textsize` | normal | `small` or `large` (large grows the verse only as far as it still fits) |
 | `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`. Seasonal: `advent` (a candle is lit each Sunday), `christmas`, `lent`, `easter`. Photos (the styles the site offers): every image in `backgrounds/` or one of its group folders (`backgrounds/water/lake.jpg`) becomes a style named after its file (e.g. `ridges`, `curve`), so file names must be unique; the folder is the section it shows under in the site's "All styles" grid; drop in more to add styles, and credit them in `backgrounds/CREDITS.md`. The drawn art styles still work for old links but the site no longer offers them. `random`: plain and photo styles in a shuffled order, one a day, never the same two days running. The accent color (key phrases in Framed, Sideways, Orbit, Collage…) comes from the photo's own colors; plain styles rotate through five accents by day |
 | `widgets` | | `1` if you use Lock Screen widgets: moves the verse below them |
-| `bg`, `fg`, `accent` | | custom background (plain styles), text and highlight colors, 6-digit hex without `#` |
+| `bg`, `fg`, `accent` | | custom background (plain styles), text and highlight colors, 6-digit hex without `#`. `bg=none`: a transparent PNG, just the verse and extras (light text unless `fg` is set), for dashboards |
 | `season` | | `1`: use the church season's style during Advent, Christmas, Lent and Easter |
 | `period` | | `week`: the same verse and art Sunday through Saturday, for memorizing |
 | `plan` | | `psalms`, `proverbs`, `promises` or `jesus`: one verse a day from a built-in list instead of YouVersion's pick. `awakeaz`: key verses from each weekend of the [Awake AZ](https://awakeaz.church) series (Jan 3 – Feb 6, 2027) with a *Week 2 · Repentance* line, then back to the verse of the day |
@@ -57,7 +57,7 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 | `days` | | your own special days, up to 5, separated by `;`. Each is `YYYY-MM-DD\|Label\|Passage`: the year and the passage are optional, the label is up to 30 characters. On that day the label shows as a small line (with "N years ago today" when you gave a year), and the passage replaces the usual verse. Example: `2015-06-20\|Our wedding\|Romans 12:10;03-14\|Mom's birthday` |
 | `mode` | | `night`: a dark, dimmed version for a second automation at sunset (light styles swap to a dark one) |
 | `format` | | `story`: 1080 × 1920, for the page's Share button |
-| `w`, `h` | `1206`, `2622` | clamped to 600–1600 × 1000–3200, so Android sizes work too |
+| `w`, `h` | `1206`, `2622` | clamped to 600–3456 × 1000–3200, so Android, iPad and Mac sizes work too. Wider than tall gets the Mac treatment (`place` left/center/right; In context sets a wide block) |
 | `tz` | `America/Phoenix` | IANA timezone; the landing page fills in the visitor's device time zone. Invalid values fall back to the default |
 | `date` | | `YYYY-MM-DD`, the phone's own date (a Shortcut can add it); accepted from 31 days back to a day ahead, overrides `tz` |
 | `version` | first available | a Bible id or abbreviation (`KJV`) in `LAMP_VERSIONS` and usable by your key; otherwise the default is used |
@@ -212,6 +212,25 @@ gets the same look at its own size from `/w/<id>/<W>x<H>`. An iPad uses the same
 iPhone. A Mac uses a Shortcut with one **Run Shell Script** action (the site writes it, with the link filled
 in) that downloads the picture under a new name, sets it on every desktop with System Events, and deletes the
 old ones; a **Time of Day** automation runs it each morning (macOS Tahoe or later).
+
+### Home Assistant and other dashboards
+
+- **The picture:** any `/verse.png` link (or `/w/<id>/<W>x<H>`) sized for the card, e.g. `w=1920&h=1080`. Add
+  `bg=none` for a transparent background that sits on the dashboard's own. To refresh it each morning use a
+  **Generic Camera** with the still image URL ending `&date={{ now().date() }}`, shown in a `picture-entity` card.
+- **The words:** `/today.json` takes the same options as `/verse.png` (or `?id=<your id>` for a saved wallpaper's
+  settings) and returns `date`, `text`, `ref`, `version`, `spoken` (the reference written out for a speaker, e.g.
+  "Psalm 119, verse 105"), `line` (a special day's line, if any), `note` and `image`. Cached until midnight in `tz`.
+  Use it for a Markdown card, a morning `tts.speak`, or a notification with the picture attached:
+  ```yaml
+  rest:
+    - resource: https://lamp.christiannewton.com/today.json?id=<your id>
+      scan_interval: 1800
+      sensor:
+        - name: Verse of the day
+          value_template: "{{ value_json.ref }}"
+          json_attributes: [text, spoken, version, image]
+  ```
 
 ### Morning warm-up
 

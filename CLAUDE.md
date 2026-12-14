@@ -35,7 +35,7 @@ Two deployables: a static page and one Python serverless function.
 
 - **`api/wallpaper.py`** (one large module, `class handler` at the bottom) answers every dynamic route via
   query flags that `vercel.json` rewrites map onto: `/verse.png`, `/home.png`, `/versions.json`,
-  `/status.json`, `/themes.json`, `/history.json`, `/verse.json`, `/w/<id>…`, `/save`, `/photo`, `/qr.png`,
+  `/status.json`, `/themes.json`, `/history.json`, `/verse.json`, `/today.json`, `/w/<id>…`, `/save`, `/photo`, `/qr.png`,
   `/warm` (daily cron). `fonts/` and `backgrounds/` are bundled via `includeFiles`.
 - **`public/index.html`**: the whole site in one file (inline CSS/JS, no build step). It builds wallpaper
   links with `link()`, autosaves settings to a personal `/w/<id>`, and shows per-device setup steps.

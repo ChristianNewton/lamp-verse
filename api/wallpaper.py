@@ -1830,6 +1830,8 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     full_w, dx = w, 0
     if w > h * 0.62:
         w = int(h * 0.62)
+        if layout == "context" and full_w > h * 1.2:  # a Mac: In context reads like a slide, a wide block of text
+            w = int(min(full_w * 0.52, h * 1.0))
         dx = (full_w - w) // 2
         if full_w > h * 1.2:  # a Mac: room to set the column at either side too
             spots = {"left": int(full_w * 0.06), "center": dx, "right": full_w - w - int(full_w * 0.06)}
@@ -2092,7 +2094,8 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek
     def start(span, pad=0):
         """x of the first item of a row `span` wide (item centers), padded by `pad` when left-aligned."""
         return left + pad if left is not None else w / 2 - span / 2
-    cs = max(14, int(w * 0.026))  # caption size
+    u = min(w, h * 0.62)  # sizes follow a phone-width column, even when the verse is set wider (In context on a Mac)
+    cs = max(14, int(u * 0.026))  # caption size
     cap = _font("sans", cs, "SemiBold")
     tr = cs * 0.22
 
@@ -2138,7 +2141,7 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek
         label, done = reading(d)
         caption("Today's reading · " + label)
         y += int(cs * 0.8)
-        bw = w * 0.42
+        bw = u * 0.42
         bx = start(bw)
         ops.append({"k": "bar", "box": (bx, y, bx + bw, y + cs * 0.22), "fill": "sub", "a": 80})
         ops.append({"k": "bar", "box": (bx, y, bx + bw * done, y + cs * 0.22), "fill": "accent"})
@@ -2204,7 +2207,7 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek
     if "dots" in extras:  # the year: a row per month, a dot per day; past filled, today highlighted
         if y:
             y += int(cs * 1.4)
-        gap = w * 0.58 / 30
+        gap = u * 0.58 / 30
         r = gap * 0.28
         x0 = start(30 * gap, r)
         for m in range(12):
@@ -2225,10 +2228,10 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek
         caption("A week ago · " + lr)
         y += int(cs * 0.8)
         lf = _font("verse", int(cs * 1.15), "Italic")
-        ll = _wrap_t(dr, lt, lf, w * 0.72)
+        ll = _wrap_t(dr, lt, lf, u * 0.72)
         if len(ll) > 2:
             ll = ll[:2]
-            while ll[1] and _tw(dr, ll[1] + "…", lf) > w * 0.72:
+            while ll[1] and _tw(dr, ll[1] + "…", lf) > u * 0.72:
                 ll[1] = ll[1].rsplit(" ", 1)[0] if " " in ll[1] else ""
             ll[1] = ll[1].rstrip(",;:") + "…"
         for line in ll:
@@ -2240,7 +2243,7 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek
         if y:
             y += int(cs * 1.5)
         nf = _font("verse", int(cs * 1.25), "Italic") if False else _font("display-italic", int(cs * 1.3))
-        for line in _wrap_t(dr, note, nf, w * 0.7)[:2]:
+        for line in _wrap_t(dr, note, nf, u * 0.7)[:2]:
             _text(ops, y, line, nf, "main", x=left)
             y += int(cs * 1.7)
         y -= int(cs * 0.4)
@@ -2565,8 +2568,26 @@ def _daily(options, day, salt):
     return d[i]
 
 
+def _render_clear(text, ref, **opts):
+    """bg=none: the verse on a see-through PNG (for dashboards). Drawn twice, on black and on white,
+    then each pixel's coverage and true color are worked out from the difference."""
+    import numpy as np
+    on = lambda bg: np.asarray(Image.open(io.BytesIO(render(text, ref, **{**opts, "bg": bg}))).convert("RGB"), np.float32)
+    k, wh = on("000000"), on("ffffff")
+    a = np.clip(255 - (wh - k).mean(axis=2), 0, 255)
+    rgb = np.clip(k * 255 / np.maximum(a, 1)[..., None], 0, 255)
+    out = Image.fromarray(np.dstack([rgb, a]).astype(np.uint8), "RGBA")
+    buf = io.BytesIO()
+    out.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
 def build(qs):
     q = {k: v[0] for k, v in qs.items()}
+    clear = q.get("bg") == "none"  # a transparent background, e.g. for a Home Assistant dashboard
+    if clear:
+        q.update(theme="dark", fg=q.get("fg") if HEX.match(q.get("fg", "")) else "f2ede4")
+        q.pop("season", None)
     try:
         tz = ZoneInfo(q.get("tz", DEFAULT_TZ))
     except Exception:  # noqa: BLE001  bad/unknown timezone -> default
@@ -2621,10 +2642,11 @@ def build(qs):
     midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
     ttl = int((midnight - now).total_seconds())
 
+    draw = _render_clear if clear else render
     if q.get("screen") == "home" and (layout != "context" or q.get("homepassage") != "1"):  # the passage is opt-in
-        return render("", "", home=True, **opts), ttl
+        return draw("", "", home=True, **opts), ttl
 
-    real = False  # the real verse was fetched (not custom text or the built-in fallback)
+    real, version, abbr = False, None, ""  # real: the real verse was fetched (not custom text or a fallback)
     # Custom text is for local testing only, so nobody can put their own words on your domain.
     if "text" in q and os.environ.get("LAMP_ALLOW_TEXT") == "1":
         text, ref = q["text"][:600], q.get("ref", "")[:60]
@@ -2662,10 +2684,15 @@ def build(qs):
             print("lamp: using a fallback verse:", repr(e))
             text, ref = FALLBACK_VERSES[seed % len(FALLBACK_VERSES)]
             ttl = 300
+        abbr = next((b["abbreviation"] for b in avail if b["id"] == version), "") if real else "NIV"
+
+    if q.get("today") == "1":  # /today.json: just the words, for dashboards, speakers and notifications
+        return {"date": today.isoformat(), "text": text, "ref": ref, "version": abbr,
+                "spoken": f"{text} {_spoken_ref(ref)}.", "line": opts.get("series", ""), "note": note}, ttl
 
     if q.get("screen") == "home":  # In context: the whole passage, faint, behind the apps
         ctx = _verse_context(anchor, version, passage, 4) if real else None
-        return render(text, ref, home=True, **{**opts, "context": ctx or ("", "", "", "", "")}), ttl
+        return draw(text, ref, home=True, **{**opts, "context": ctx or ("", "", "", "", "")}), ttl
     if layout == "context" and real:
         opts["context"] = _verse_context(anchor, version, passage, 1)
     if "lastweek" in cal and real:  # a small reminder of the verse seven days ago
@@ -2674,7 +2701,16 @@ def build(qs):
             opts["lastweek"] = _verse(anchor - timedelta(days=7), version, plan_ago)
         except Exception as e:  # noqa: BLE001
             print("lamp: last week's verse unavailable:", repr(e))
-    return render(text, ref, **opts), ttl
+    return draw(text, ref, **opts), ttl
+
+
+def _spoken_ref(ref):
+    """'John 3:16-17' -> 'John 3, verses 16 to 17', so a smart speaker reads it naturally."""
+    m = re.fullmatch(r"(.+?) (\d+):(\d+)(?:[-–](\d+))?", ref or "")
+    if not m:
+        return ref
+    book, ch, a, b = m.groups()
+    return f"{book} {ch}, verses {a} to {b}" if b else f"{book} {ch}, verse {a}"
 
 
 _history = {}  # date -> {"date", "text", "ref"}; past days never change, so keep them
@@ -2848,7 +2884,7 @@ SETTINGS = {
     "days": lambda v: bool(v),
     "fg": lambda v: bool(HEX.match(v)),
     "accent": lambda v: bool(HEX.match(v)),
-    "bg": lambda v: bool(HEX.match(v)),
+    "bg": lambda v: bool(HEX.match(v)) or v == "none",
     "home": lambda v: v == "1",  # also set the Home Screen
     "homepassage": lambda v: v == "1",  # In context: the passage on the Home Screen too (off by default)
     "night": lambda v: v == "1",  # switch to the night version in the evening
@@ -3334,6 +3370,19 @@ class handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
                 qs = {"status": ["1"], "_data": [json.dumps(warm())]}
+            if "today" in qs:  # /today.json -> today's verse as text (id= uses a saved wallpaper's settings)
+                wid = qs.get("id", [""])[0]
+                try:
+                    saved = {k: [v] for k, v in load_settings(wid).items()} if wid else {}
+                except Exception:  # noqa: BLE001
+                    return self._send(404, b'{"error": "no such wallpaper"}')
+                q2 = {**saved, **{k: v for k, v in qs.items() if k not in ("id", "today")}, "today": ["1"]}
+                data, ttl = build(q2)
+                base = _base(self.headers)
+                img = {k: v[0] for k, v in q2.items() if k not in ("today", "_data")}
+                data["image"] = f"{base}/w/{wid}" if wid else f"{base}/verse.png?" + urllib.parse.urlencode(img)
+                return self._send(200, json.dumps(data).encode(), "application/json",
+                                  f"public, max-age=300, s-maxage={max(60, ttl)}")
             if "versions" in qs or "status" in qs or "themes" in qs or "history" in qs or "verse" in qs:
                 if "_data" in qs:
                     data, cache = json.loads(qs["_data"][0]), "no-store"
