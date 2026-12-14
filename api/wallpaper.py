@@ -1610,7 +1610,7 @@ def _home_passage(img, text, ref, ctx, color, shadow=False):
 
     put(fd, blines, slh, sf, sb, small * 0.1, 135, lead="…" if cut_b else "")
     y += gap if blines else 0
-    put(ld, vlines, vlh, vf, vb, big * 0.12, 250)
+    put(ld, vlines, vlh, vf, vb, big * 0.12, 255)
     y += gap if alines else 0
     put(fd, alines, slh, sf, sb, small * 0.1, 135, tail="…" if cut_a else "")
     ld.text((left, y + small * 0.45), ref.upper(), font=rf, fill=200)
@@ -1909,7 +1909,8 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
                 img = Image.composite(sharp, img, mask)
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
         if context is not None and text:  # In context: the whole passage, faint, behind the apps
-            _home_passage(img, text, ref, context, fg_c)
+            # light text goes pure white here, so the verse pops off the photo; dark text stays as it is
+            _home_passage(img, text, ref, context, "#ffffff" if sum(_hex(fg_c)) >= 380 else fg_c)
         return _encode(img, theme in arts)
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
