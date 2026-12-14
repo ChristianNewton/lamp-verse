@@ -2724,6 +2724,24 @@ def _shift_op(o, dy):
 NOTE_OK = re.compile(r"[^\w\s.,;:!?'’“”\"()&\-–—]")
 
 
+# "One question for today" (ask=1): drawn like a note when there isn't one. Gentle, open, never preachy;
+# under 60 characters so it fits on two short lines.
+QUESTIONS = [
+    "Where do you need light today?", "What are you thankful for this morning?", "Who could use a kind word today?",
+    "What would it look like to trust today?", "Where did you see God at work yesterday?", "What can you let go of today?",
+    "Who can you pray for by name today?", "What would rest look like today?", "Where do you need courage today?",
+    "What is one thing to do slowly today?", "Who has been patient with you lately?", "What worry can you hand over today?",
+    "How could you be generous today?", "What does this verse ask of you today?", "Who needs you to listen today?",
+    "What good thing do you want to notice today?", "Where could you bring peace today?", "What are you hoping for?",
+    "Who could you forgive today?", "What gift have you been given this week?", "How can you serve someone quietly today?",
+    "What word in this verse stays with you?", "Where do you feel far from God lately?", "What would joy look like today?",
+    "Who taught you about faith?", "What do you want to remember tonight?", "Where could you say yes to love today?",
+    "What is weighing on you this morning?", "What small promise can you keep today?", "Who is lonely that you could reach?",
+    "What does it mean to be still today?", "Where could you show grace today?", "What are you rushing past?",
+    "Who made you smile this week?", "What truth do you need to hear today?", "How could you rest in grace today?",
+]
+
+
 def clean_note(s):
     """A short line of the visitor's own (e.g. 'Pray for Mom'): plain text, 60 characters, one line."""
     return " ".join(NOTE_OK.sub("", s or "").split())[:60]
@@ -3543,11 +3561,15 @@ def build(qs):
     if q.get("season") == "1" and season(today):  # church year: Advent, Christmas, Lent, Easter
         theme = season(today)
     photo = None
-    if theme == "photo":  # the visitor's own uploaded photo
-        try:
-            photo = load_photo(q.get("photo", ""))
-        except Exception as e:  # noqa: BLE001
-            print("lamp: photo unavailable:", repr(e))
+    if theme == "photo":  # the visitor's own photos (up to five, "id.id.id"): a different one each morning
+        ids = [p for p in q.get("photo", "").split(".") if PHOTO_RE.match(p)][:PHOTO_MAX]
+        for i in range(len(ids)):  # today's, or the next one that's still there
+            try:
+                photo = load_photo(ids[(seed + i) % len(ids)])
+            except Exception as e:  # noqa: BLE001
+                print("lamp: photo unavailable:", repr(e))
+            if photo:
+                break
         if not photo:
             theme = "dark"
 
@@ -3560,6 +3582,8 @@ def build(qs):
         size = dict(w=1080, h=1920, top=0.10, bottom=0.90, band_bottom=0.90)
     cal = tuple(x for x in q.get("cal", "").split(",") if x in CAL_OPTIONS)
     note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
+    if not note and q.get("ask") == "1":  # one question to think about today, under the verse
+        note = QUESTIONS[seed % len(QUESTIONS)]
     opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo,
                 font=q.get("font") if q.get("font") in FONT_CHOICES else None,
                 textsize=q.get("textsize") if q.get("textsize") in ("small", "large") else None,
@@ -3847,7 +3871,8 @@ def _ok_theme(v):
 SETTINGS = {
     "theme": _ok_theme,
     "layout": lambda v: v in LAYOUTS or v == "random",
-    "photo": lambda v: bool(PHOTO_RE.match(v)),
+    "photo": lambda v: bool(PHOTOS_RE.match(v)),
+    "ask": lambda v: v == "1",
     "font": lambda v: v in FONT_CHOICES,
     "textsize": lambda v: v in ("small", "large"),
     "place": lambda v: v in ("left", "center", "right"),
@@ -3882,7 +3907,7 @@ SETTINGS = {
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
 LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "fill", "widgets", "top", "period", "season",
-              "verses", "plan", "cal", "note", "days", "homepassage", "homerows", "homepos", "tint", "fg", "accent", "bg"]
+              "verses", "plan", "cal", "note", "ask", "days", "homepassage", "homerows", "homepos", "tint", "fg", "accent", "bg"]
 
 
 def _valid_tz(v):
@@ -3915,6 +3940,8 @@ def clean_settings(raw):
 # ---- uploaded photos: stored in the same Redis, keyed by a hash of the (re-encoded) image
 
 PHOTO_RE = re.compile(r"^[a-f0-9]{16}$")
+PHOTO_MAX = 5  # photos one wallpaper can rotate through
+PHOTOS_RE = re.compile(r"^[a-f0-9]{16}(\.[a-f0-9]{16}){0,%d}$" % (PHOTO_MAX - 1))
 # Photos are the big things in storage (up to ~500 KB each), so they go once nobody uses them:
 PHOTO_TRY = 3 * 86400    # an upload nobody saved as their wallpaper (tried, then changed their mind)
 PHOTO_KEEP = 60 * 86400  # a saved wallpaper's photo that no phone has fetched for two months
@@ -4013,7 +4040,8 @@ def save_settings(raw, wid=None, ip=""):
             raise RuntimeError("couldn't create an id")
     _redis("SET", f"w:{wid}", json.dumps(settings), "EX", KEEP)
     if settings.get("photo") and settings.get("theme") == "photo":
-        _keep_photo(settings["photo"], saved=True)  # now someone's wallpaper: keep it
+        for pid in settings["photo"].split("."):
+            _keep_photo(pid, saved=True)  # now someone's wallpaper: keep them
     return wid
 
 

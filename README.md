@@ -59,6 +59,7 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 | `tint` | | `1`: one steady color (the custom `accent`, else the photo's own, else a fixed one for plain styles) for the Home Screen verse and the In context highlight, to tint app icons with. `/today.json` returns it as `tint` |
 | `cal` | | comma list, shown small under the verse: `month` (a minimal calendar of this month, today marked), `weekcal` (this week's seven days with dates), `dots` (the year, a row per month, a dot per day), `season` (e.g. *Advent · Week 2*), `countdown` (days until Christmas or Easter, in season), `reading` (Bible in a year, today's chapters and a progress bar), `lastweek` (the verse from seven days ago, small, with its reference), `week` (S M T W T F S; on automatically with `period=week`) |
 | `note` | | a short line of your own under the verse, up to 60 characters of plain text. Set `LAMP_NOTES=0` to turn this off |
+| `ask` | | `1`: when there's no `note`, a short question to think about today under the verse ("Where do you need light today?"), one a day from `QUESTIONS` |
 | `days` | | your own special days, up to 5, separated by `;`. Each is `YYYY-MM-DD\|Label\|Passage`: the year and the passage are optional, the label is up to 30 characters. On that day the label shows as a small line (with "N years ago today" when you gave a year), and the passage replaces the usual verse. Example: `2015-06-20\|Our wedding\|Romans 12:10;03-14\|Mom's birthday` |
 | `mode` | | `night`: a dark, dimmed version for a second automation at sunset (light styles swap to a dark one). A personal link with the night version on serves the night Home Screen too in the evening |
 | `format` | | `story`: 1080 × 1920, for the page's Share button |
@@ -135,7 +136,7 @@ as before.
 | `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
 | `/seen.json?id=` | when each screen (Lock Screen, Home Screen, iPad, Mac) last fetched a saved link, for the site's setup check; Lamp's own previews aren't recorded, kept 60 days |
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
-| `POST /photo` | an uploaded photo (the page shrinks it first) → `{"id"}`; used as `theme=photo&photo=<id>` |
+| `POST /photo` | an uploaded photo (the page shrinks it first) → `{"id"}`; used as `theme=photo&photo=<id>`; up to five ids joined with `.` (`photo=<id>.<id>.<id>`) rotate, a different one each morning in turn |
 
 **Own photos:** with storage on, the Style section offers **Use my own photo**. The phone shrinks it, the
 server checks it really is a picture, re-encodes it (dropping location and other metadata) under 500 KB,

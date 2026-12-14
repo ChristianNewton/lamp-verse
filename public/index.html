@@ -235,6 +235,11 @@
   .check b { color: var(--ink); font-weight: 600; } .check .ok { color: var(--ok); }
   .check details { margin-top: 6px; } .check summary { cursor: pointer; color: var(--ink); }
   .check ul { margin: 6px 0 0; padding-left: 20px; } .check li { margin: 4px 0; }
+  #photo-list { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+  #photo-list .ph { position: relative; width: 48px; height: 72px; border-radius: 8px; background: center/cover var(--hair); }
+  #photo-list .ph button { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; border-radius: 50%; border: 0;
+    background: var(--ink); color: #111; font: 600 14px/24px var(--sans); cursor: pointer; padding: 0; }
+  #photo-list p { flex-basis: 100%; margin: 0; }
   .progress { font: 500 15px var(--sans); color: var(--muted); margin: 8px 0 24px; }
   .checklist { list-style: none; margin: 0; padding: 0; counter-reset: step; }
   .checklist > li { position: relative; padding: 0 0 24px 44px; counter-increment: step; }
@@ -387,6 +392,7 @@
             </span>
             <span class="help" id="photo-state" aria-live="polite"></span>
           </div>
+          <div id="photo-list" hidden></div>
           <div id="all-themes" hidden></div>
         </div>
 
@@ -481,6 +487,8 @@
               <label class="label" for="note">A line of your own <small>(optional)</small></label>
               <input type="text" id="note" maxlength="60" placeholder="Like “Pray for Mom”, shown under the verse">
             </div>
+            <label class="switch-row"><span>A question for today<small>Something to think about, like “Where do you need light today?” Your own line takes its place</small></span>
+              <input type="checkbox" class="switch" id="ask-on"></label>
             <div class="field" id="days-field">
               <label class="label">Special days <small>(optional)</small></label>
               <p class="help" style="margin:-6px 0 12px">On these dates each year, your own verse and a line like “Baptism · 3 years ago today”.</p>
@@ -1076,6 +1084,7 @@
     const cal = opts.cal || [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
     if (cal.length) p.set("cal", cal.join(","));
     if ($("note").value.trim()) p.set("note", $("note").value.trim());
+    else if ($("ask-on").checked) p.set("ask", "1");
     if (opts.home) {  // an idea's own Home Screen settings
       p.set("homepassage", "1");
       if (opts.home.pos && opts.home.pos !== "top") p.set("homepos", opts.home.pos);
@@ -1218,7 +1227,7 @@
     pick.selected = true;
     modelChanged(pick === detectedOpt[k]);
   }));
-  for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
+  for (const id of ["version", "widgets-on", "tz", "week-on", "ask-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
   document.querySelectorAll("#screens button").forEach(b => (b.onclick = () => { screen = b.dataset.s; update(); }));
   document.querySelectorAll("#homerows button").forEach(b => (b.onclick = () => { homeRows = b.dataset.r; update(); }));
   document.querySelectorAll("#homepos button").forEach(b => (b.onclick = () => { homePos = b.dataset.p; update(); }));
@@ -1413,6 +1422,7 @@
     const cal = (st.cal || "").split(",");
     document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
     $("note").value = st.note || "";
+    $("ask-on").checked = st.ask === "1";
     $("ical").value = (st.ical || "").split(/\s+/).join("\n");
     $("calphone-on").checked = st.calphone === "1";
     setDays(st.days);
@@ -1697,12 +1707,35 @@
   $("android-copy").onclick = async () => { if (await copyLater(ensureLink())) copied($("android-copy"), "Copy my link"); };
 
   // ---- your own photo: shrunk on the phone first (fast upload, no location data), then stored
-  function setPhoto(id, previewUrl) {
-    photoId = id;
+  // Up to five photos ("id.id.id"): the wallpaper uses a different one each morning, in turn.
+  const PHOTO_MAX = 5, photoPreview = {};
+  const photoSrc = (id) => photoPreview[id] || `/verse.png?theme=photo&photo=${id}&screen=home&w=600&h=1300`;
+  function setPhoto(ids, previewUrl) {
+    photoId = ids;
+    const list = ids ? ids.split(".") : [];
+    if (previewUrl && list.length) photoPreview[list[list.length - 1]] = previewUrl;
     let b = $("themes").querySelector('[data-theme="photo"]');
-    if (!b) { addSwatch("photo", ""); b = $("themes").querySelector('[data-theme="photo"]'); b.hidden = false; b.classList.remove("extra"); }
-    b.querySelector(".chip").style.background = `url(${previewUrl || `/verse.png?theme=photo&photo=${id}&screen=home&w=600&h=1300`}) center/cover`;
-    $("photo-label").textContent = "Change my photo";
+    if (list.length && !b) { addSwatch("photo", ""); b = $("themes").querySelector('[data-theme="photo"]'); b.hidden = false; b.classList.remove("extra"); }
+    if (b) { b.hidden = !list.length; if (list.length) b.querySelector(".chip").style.background = `url(${photoSrc(list[0])}) center/cover`; }
+    $("photo-label").textContent = !list.length ? "Use my own photo" : list.length < PHOTO_MAX ? "Add another photo" : "Replace the last photo";
+    const box = $("photo-list");
+    box.hidden = list.length < 1;
+    box.replaceChildren(...list.map((id, i) => {
+      const d = document.createElement("span"); d.className = "ph"; d.style.backgroundImage = `url(${photoSrc(id)})`;
+      const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", `Remove photo ${i + 1}`);
+      x.onclick = () => {
+        const rest = list.filter(p => p !== id).join(".");
+        setPhoto(rest);
+        if (!rest && theme === "photo") theme = "dark";
+        update();
+      };
+      d.append(x); return d;
+    }));
+    if (list.length) {
+      const p = document.createElement("p"); p.className = "help";
+      p.textContent = list.length > 1 ? `A different one each morning, in turn. Up to ${PHOTO_MAX}.` : `Add more and Lamp uses a different one each morning (up to ${PHOTO_MAX}).`;
+      box.append(p);
+    }
   }
   $("photo-file").onchange = async () => {
     const file = $("photo-file").files[0];
@@ -1717,7 +1750,9 @@
       const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.86));
       const r = await fetch("/photo", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "upload failed");
-      setPhoto((await r.json()).id, URL.createObjectURL(blob));
+      const id = (await r.json()).id, have = photoId ? photoId.split(".") : [];
+      if (!have.includes(id)) have.splice(Math.min(have.length, PHOTO_MAX - 1), PHOTO_MAX, id);
+      setPhoto(have.join("."), URL.createObjectURL(blob));
       theme = "photo";
       $("photo-state").textContent = "";
       update();
