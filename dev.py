@@ -77,6 +77,9 @@ class Dev(SimpleHTTPRequestHandler):
         if u.path == "/qr.png":
             self.path = "/api/wallpaper?qr=1&" + u.query
             return wallpaper.handler.do_GET(self)
+        if u.path == "/status.json":  # same rewrite as vercel.json
+            self.path = "/api/wallpaper?status=1&" + u.query
+            return wallpaper.handler.do_GET(self)
         if u.path == "/today.json":  # same rewrite as vercel.json
             self.path = "/api/wallpaper?today=1&" + u.query
             return wallpaper.handler.do_GET(self)

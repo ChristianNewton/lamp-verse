@@ -39,7 +39,7 @@ Two deployables: a static page and one Python serverless function.
   `/warm` (daily cron). `fonts/` and `backgrounds/` are bundled via `includeFiles`.
 - **`public/index.html`**: the whole site in one file (inline CSS/JS, no build step). It builds wallpaper
   links with `link()`, autosaves settings to a personal `/w/<id>`, and shows per-device setup steps.
-  `public/history.html` is the past-verses album; `public/link.html` (unlinked) builds fixed dashboard links from a pasted one; `public/shortcut.json` holds the Shortcut's iCloud link and
+  `public/history.html` is the past-verses album; `public/link.html` (footer link) builds fixed dashboard links from a pasted one; `public/health.html` reads `/status.json?health=1` (`_health_note` records); `public/shortcut.json` holds the Shortcut's iCloud link and
   version number (bump both when shipping a new Shortcut, see README).
 
 ### Verse fetching and caching
@@ -71,7 +71,9 @@ server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis RE
    get a left-aligned band.
 5. Wide or square canvases (`w > h*0.62`) draw in a phone-shaped column, then paste it at `dx`; on a Mac
    (`w > h*1.2`) `place` = left/center/right, or `auto` picks the calmest side (`_calm_spot`).
-6. `random` theme/layout use `_daily()`: a shuffled deck per cycle that never repeats yesterday.
+6. `random` theme/layout use `_daily()`: a shuffled deck per cycle that never repeats yesterday; Surprise me's photos
+   are kept in season (`in_season`, `SEASON_ONLY`, flipped for southern time zones). An uploaded photo moves the verse
+   to its calmest stretch (`_calm_shift`).
 
 ### Page conventions (`index.html`)
 `BASIC_THEMES`/`BASIC_LAYOUTS` are what the main rows show; `RETIRED` hides legacy drawn styles from pickers

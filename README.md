@@ -230,9 +230,16 @@ when its Shortcut runs, so add a few more Time of Day automations for it.
 
 ### Home Assistant and other dashboards
 
-A plain page at `/link.html` (not linked from the site) builds a fixed picture link at any size with a live
+A plain page at `/link.html` (linked only in the site's footer) builds a fixed picture link at any size with a live
 preview, and starts from any Lamp link pasted into it (`/verse.png?…`, `/today.json?…` or a saved `/w/<id>`):
-`/link.html?from=<link>` opens with one loaded.
+`/link.html?from=<link>` opens with one loaded. It also takes a chosen verse or plan, and calendars (saved
+privately under an id of their own, like the site does), and can download today's picture.
+
+### Health
+
+`/health.html` (unlinked) shows whether the verse is coming through, any rate limit, the store, and the last 15
+times a built-in verse was used instead and calendar errors (host only). It reads `/status.json?health=1`, which
+makes no API calls; the record lives in the store under `health`.
 
 - **The picture:** any `/verse.png` link (or `/w/<id>/<W>x<H>`) sized for the card, e.g. `w=1920&h=1080`. Add
   `bg=none` for a transparent background that sits on the dashboard's own. To refresh it each morning use a

@@ -170,6 +170,41 @@ _failed_at = {}  # id -> time of last failed lookup, so a blip is retried after 
 _failed_why = {}  # id -> last error, shown by /status.json
 
 
+_health_last = {"verse_ok": 0}
+
+
+def _health_note(kind, **info):
+    """Remember what went wrong (or that the verse came through) for /health.html. Best effort: a missing
+    store or a hiccup never affects a picture. Keeps the last 15 of each kind."""
+    try:
+        if kind == "verse_ok":  # at most every 10 minutes per instance
+            if time.time() - _health_last["verse_ok"] < 600:
+                return
+            _health_last["verse_ok"] = time.time()
+        raw = _redis("GET", "health")
+        h = json.loads(raw) if raw else {}
+        now = datetime.now(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%MZ")
+        if kind == "verse_ok":
+            h["verse_ok"] = now
+        else:
+            h[kind] = ([{"t": now, **info}] + h.get(kind, []))[:15]
+        _redis("SET", "health", json.dumps(h))
+    except Exception as e:  # noqa: BLE001
+        print("lamp: health note failed:", repr(e))
+
+
+def health():
+    try:
+        raw = _redis("GET", "health")
+        h = json.loads(raw) if raw else {}
+    except Exception as e:  # noqa: BLE001
+        h = {"store_error": repr(e)[:200]}
+    h["store"] = "redis" if _redis_conf() else ("file" if os.environ.get("LAMP_STORE_FILE") else "none")
+    h["rate_limited"] = _cooldown["why"] if time.time() < _cooldown["until"] else False
+    h["now"] = datetime.now(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%MZ")
+    return h
+
+
 def status(full=False):
     """Setup check for /status.json. Says what's wrong without revealing the key.
     /status.json?full=1 also searches the whole catalog (many API calls; use sparingly)."""
@@ -203,6 +238,7 @@ def status(full=False):
     except Exception as e:  # noqa: BLE001
         out["catalog_matches"] = str(e)[:300]
     out["serving"] = [short(b) for b in available_versions()]
+    out["health"] = health()
     return out
 
 
@@ -1975,7 +2011,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
             if agenda is not None:  # a calendar takes the other side: the verse goes left unless asked right
                 place = "right" if place == "right" else "left"
             if place == "auto":
-                place = _calm_spot(img, spots, w) if theme in arts else "center"
+                place = _calm_spot(img, spots, w) if theme in arts else "center"  # (the visitor's photo too)
             dx = spots.get(place, dx)
     margin = int(w * 0.11)
     dr = ImageDraw.Draw(img)
@@ -2013,6 +2049,15 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     if textsize in ("small", "large"):  # scale the drawn verse about its center
         size = int(size * _scale_text(masks, w, box, 0.84 if textsize == "small" else 1.2))
     dy = _place_band(masks, band, w, h, int(h * top), band_y, layout) if band else 0
+    if photo and not home:  # the visitor's own photo: move the verse (and band) to its calmest stretch
+        lo, hi = int(h * max(top, 0.27)), int(h * (0.80 if band else min(bottom, 0.82)))
+        sh = _calm_shift(img, masks, dx, w, h, lo, hi)
+        if sh:
+            for k_, m in masks.items():
+                moved = Image.new("L", m.size, 0)
+                moved.paste(m, (0, sh))
+                masks[k_] = moved
+            dy += sh
     if dx:  # move the column into the middle of the wide picture
         for k, m in masks.items():
             wide = Image.new("L", (full_w, h), 0)
@@ -2084,6 +2129,29 @@ def _place_band(masks, band, w, h, top_y, band_y, layout):
         masks[k] = moved
     _draw_ops(masks, band, g_top + vh + gap - b[1])
     return dy
+
+
+def _calm_shift(img, masks, x0, col_w, h, lo, hi):
+    """The visitor's own photo: how far to move the drawn verse up or down so it sits on the calmest part
+    of the column (sky, a wall, still water) instead of across faces or busy detail, staying in [lo, hi]."""
+    ink = _ink(masks)
+    if not ink:
+        return 0
+    top, bot = ink[1], ink[3]
+    span = bot - top
+    if span >= hi - lo - 4:
+        return 0
+    k = 120 / col_w
+    small = img.crop((x0, 0, x0 + col_w, h)).convert("L").resize((120, max(1, int(h * k))))
+    edges = small.filter(ImageFilter.FIND_EDGES)
+    def busy(y):
+        box = (0, int(y * k), 120, max(int(y * k) + 1, int((y + span) * k)))
+        return ImageStat.Stat(small.crop(box)).stddev[0] + 1.5 * ImageStat.Stat(edges.crop(box)).mean[0]
+    steps = 12
+    cands = [lo + (hi - span - lo) * i / steps for i in range(steps + 1)]
+    here = busy(top)
+    best = min(cands, key=lambda y: busy(y) + abs(y - top) / h * 20)  # a small pull toward where it was
+    return int(best - top) if busy(best) < here * 0.8 else 0
 
 
 def _calm_spot(img, spots, col_w):
@@ -2817,6 +2885,38 @@ RANDOM_THEMES = ["dark", "night", "sepia"]  # plus every photo style; the drawn 
 RANDOM_LAYOUTS = [k for k in LAYOUTS if k not in ("classic", "context")]  # context needs the network
 
 
+# Surprise me keeps photos in season: snow in winter, blossoms in spring and summer, autumn color in autumn
+# (flipped south of the equator). Everything else (sky, water, mountains, art…) is fine all year.
+SEASON_ONLY = {"snow": {"winter"}, "flowers": {"spring", "summer"}}  # by folder
+SEASON_ONLY_NAMES = {"autumnmist": {"autumn"}, "snowlight": {"winter"}}  # single photos
+SOUTHERN = ("Australia/", "Pacific/Auckland", "Pacific/Chatham", "America/Sao_Paulo", "America/Argentina",
+            "America/Santiago", "America/Montevideo", "America/Asuncion", "Africa/Johannesburg", "Africa/Maputo",
+            "Africa/Harare", "Africa/Windhoek", "Indian/Mauritius", "Antarctica/")
+
+
+def _season_of(d, tz_name=""):
+    s = ("winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer",
+         "autumn", "autumn", "autumn", "winter")[d.month - 1]
+    if tz_name.startswith(SOUTHERN):
+        s = {"winter": "summer", "summer": "winter", "spring": "autumn", "autumn": "spring"}[s]
+    return s
+
+
+def in_season(name, d, tz_name=""):
+    allowed = SEASON_ONLY_NAMES.get(name) or SEASON_ONLY.get(PHOTO_GROUPS.get(name, ""))
+    return not allowed or _season_of(d, tz_name) in allowed
+
+
+def _random_theme(d, seed, tz_name=""):
+    """Surprise me's style for day d: the daily deck of plain styles and in-season photos. When the pool
+    changes with the season, a repeat of yesterday is swapped for the next one."""
+    pool = lambda day: RANDOM_THEMES + sorted(p for p in PHOTOS if in_season(p, day, tz_name))  # noqa: E731
+    today = _daily(pool(d), seed, "theme")
+    if today == _daily(pool(d - timedelta(days=1)), seed - 1, "theme"):
+        today = _daily(pool(d), seed + 1, "theme")
+    return today
+
+
 def _daily(options, day, salt):
     """Surprise me: works through every option in a shuffled order, one a day, then reshuffles,
     so it never shows the same one two days running and nothing comes up twice before the rest."""
@@ -3294,7 +3394,7 @@ def build(qs):
 
     theme, layout = q.get("theme", "dark"), q.get("layout", "classic")
     if theme == "random":
-        theme = _daily(RANDOM_THEMES + sorted(PHOTOS), seed, "theme")
+        theme = _random_theme(anchor, seed, q.get("tz", DEFAULT_TZ))
     if layout == "random":
         layout = _daily(RANDOM_LAYOUTS, seed, "layout")
     if q.get("season") == "1" and season(today):  # church year: Advent, Christmas, Lent, Easter
@@ -3357,6 +3457,7 @@ def build(qs):
             try:
                 text, ref = _verse(anchor, version, passage)
                 real = True
+                _health_note("verse_ok")
             except Exception as e:  # noqa: BLE001  e.g. bad reference, or missing in that translation
                 print(f"lamp: {version} {passage or 'votd'} failed:", repr(e))
                 fallback = avail[0]["id"] if avail else version
@@ -3368,6 +3469,7 @@ def build(qs):
                     raise
         except Exception as e:  # noqa: BLE001  API down or rate limited: a built-in verse, briefly
             print("lamp: using a fallback verse:", repr(e))
+            _health_note("fallbacks", version=str(version), error=repr(e)[:160])
             text, ref = FALLBACK_VERSES[seed % len(FALLBACK_VERSES)]
             ttl = 300
         abbr = next((b["abbreviation"] for b in avail if b["id"] == version), "") if real else "NIV"
@@ -3400,6 +3502,8 @@ def build(qs):
                         ok += 1
                     except Exception as e:  # noqa: BLE001
                         print(f"lamp: calendar {i + 1} unavailable:", repr(e))
+                        host = urllib.parse.urlparse(re.sub(r"^webcal://", "https://", url, flags=re.I)).hostname or "?"
+                        _health_note("calendar_errors", host=host, error=repr(e)[:160])  # the host only, never the link
                 if not ok:
                     raise ValueError("no calendar could be loaded")
                 agenda["events"].sort(key=lambda x: (x[0], -(x[1] - x[0]).total_seconds()))
@@ -4134,7 +4238,8 @@ class handler(BaseHTTPRequestHandler):
                 elif "themes" in qs:  # /themes.json -> photo styles, for the landing page swatches
                     data, cache = {"photos": list(PHOTOS), "groups": PHOTO_GROUPS, "personal": storage_enabled()}, "public, max-age=3600, s-maxage=3600"
                 elif "status" in qs:  # /status.json -> setup check, never cached
-                    data, cache = status(full="full" in qs), "no-store"
+                    # ?health=1: just the quick health record, for /health.html (no API calls)
+                    data, cache = (health() if "health" in qs else status(full="full" in qs)), "no-store"
                 else:  # /versions.json -> list for the landing page picker
                     data = available_versions()
                     # don't let the CDN hold on to an empty list after a setup problem

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Lamp · Health</title>
+<link rel="icon" href="/favicon.png">
+<style>
+  /* For the person running Lamp: is the verse coming through, and has anything failed lately? Not linked. */
+  :root { --night: #0F1220; --surface: #171B2E; --hair: #2E3450; --ink: #F3EEE6; --muted: #A7A3B8;
+    --wick: #F5A35C; --bad: #FF8A7A; --ok: #8FD3A8; --warn: #F2C46B;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; --mono: ui-monospace, Menlo, monospace;
+    color-scheme: dark; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 15px/1.5 var(--sans); }
+  .page { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lede { color: var(--muted); margin: 0 0 20px; }
+  a { color: var(--wick); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 16px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .big { font-size: 18px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .ok .dot { background: var(--ok); } .warn .dot { background: var(--warn); } .bad .dot { background: var(--bad); }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--hair); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td.mono { font-family: var(--mono); font-size: 12px; word-break: break-word; }
+  .empty { color: var(--muted); font-size: 14px; }
+  button { font: inherit; font-size: 14px; border-radius: 8px; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); padding: 8px 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1>Lamp health</h1>
+  <p class="lede">Is today's verse coming through, and has anything failed lately? Times are shown in your time zone.
+    <a href="/status.json">Full setup check</a> (slower) · <a href="/">Back to Lamp</a></p>
+  <div class="cards">
+    <div class="card" id="verse"><h2>Verse of the Day</h2><div class="big"><span class="dot"></span><span>Checking…</span></div><div class="sub"></div></div>
+    <div class="card" id="limit"><h2>YouVersion limit</h2><div class="big"><span class="dot"></span><span>Checking…</span></div><div class="sub"></div></div>
+    <div class="card" id="store"><h2>Saved wallpapers</h2><div class="big"><span class="dot"></span><span>Checking…</span></div><div class="sub"></div></div>
+    <div class="card" id="cal"><h2>Calendars</h2><div class="big"><span class="dot"></span><span>Checking…</span></div><div class="sub"></div></div>
+  </div>
+  <div class="card" style="margin-bottom:12px"><h2>Built-in verse used instead (latest 15)</h2><div id="fallbacks"></div></div>
+  <div class="card" style="margin-bottom:12px"><h2>Calendar errors (latest 15)</h2><div id="calerrs"></div></div>
+  <button type="button" id="again">Check again</button>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const when = (t) => { if (!t) return "never"; const d = new Date(t.replace("Z", ":00Z")); return isNaN(d) ? t : d.toLocaleString(); };
+  const ago = (t) => { const d = new Date((t || "").replace("Z", ":00Z")); if (isNaN(d)) return Infinity; return (Date.now() - d) / 36e5; };
+  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function card(id, cls, big, sub) {
+    $(id).className = "card " + cls;
+    $(id).querySelector(".big span:last-child").textContent = big;
+    $(id).querySelector(".sub").textContent = sub || "";
+  }
+  function table(el, rows, cols) {
+    if (!rows || !rows.length) { $(el).innerHTML = '<p class="empty">None recorded.</p>'; return; }
+    $(el).innerHTML = `<table><tr>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr>${rows.map(r =>
+      `<tr>${cols.map(c => `<td class="${c[2] || ""}">${esc(c[0] === "t" ? when(r.t) : r[c[0]] ?? "")}</td>`).join("")}</tr>`).join("")}</table>`;
+  }
+  async function check() {
+    try {
+      const h = await (await fetch("/status.json?health=1", { cache: "no-store" })).json();
+      const hrs = ago(h.verse_ok);
+      card("verse", hrs < 26 ? "ok" : hrs < 72 ? "warn" : "bad",
+        hrs === Infinity ? "Not seen yet" : hrs < 26 ? "Coming through" : "Not lately",
+        `Last fetched: ${when(h.verse_ok)}. Pictures are cached, so a quiet stretch is normal.`);
+      card("limit", h.rate_limited ? "warn" : "ok", h.rate_limited ? "Cooling down" : "OK",
+        h.rate_limited ? String(h.rate_limited) : "No rate limit right now.");
+      card("store", h.store === "none" || h.store_error ? "bad" : "ok",
+        h.store_error ? "Store error" : h.store === "redis" ? "Redis connected" : h.store === "file" ? "Local file" : "Off",
+        h.store_error || (h.store === "none" ? "Personal links can't be saved." : ""));
+      const ce = h.calendar_errors || [], recent = ce.filter(e => ago(e.t) < 24).length;
+      card("cal", recent ? "warn" : "ok", recent ? `${recent} error${recent > 1 ? "s" : ""} today` : "No errors today",
+        ce.length ? `Last error: ${when(ce[0].t)}` : "");
+      table("fallbacks", h.fallbacks, [["t", "When"], ["version", "Translation"], ["error", "Why", "mono"]]);
+      table("calerrs", ce, [["t", "When"], ["host", "Calendar host"], ["error", "Why", "mono"]]);
+    } catch (e) {
+      card("verse", "bad", "Couldn't reach Lamp", String(e));
+    }
+  }
+  $("again").onclick = check;
+  check();
+</script>
+</body>
+</html>

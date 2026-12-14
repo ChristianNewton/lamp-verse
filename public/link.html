@@ -178,7 +178,8 @@
     <div class="stage">
       <section class="card">
         <h2>Your link</h2>
-        <div class="out"><input type="text" id="link" readonly><button type="button" class="primary" data-copy="link">Copy</button></div>
+        <div class="out"><input type="text" id="link" readonly><button type="button" class="primary" data-copy="link">Copy</button>
+          <button type="button" id="download">Download</button></div>
         <div class="out hidden" id="personal-row"><input type="text" id="personal" readonly><button type="button" data-copy="personal">Copy</button></div>
         <p class="msg hidden" id="personal-note">The second link stays tied to the saved wallpaper you loaded: it follows changes made on the site, at this size.</p>
         <div class="out"><input type="text" id="json" readonly><button type="button" data-copy="json">Copy</button></div>
@@ -398,6 +399,26 @@
     try { await navigator.clipboard.writeText(v); } catch { $(b.dataset.copy).select(); document.execCommand("copy"); }
     const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
   });
+
+  // the picture itself, saved as a file (today's verse at this size)
+  $("download").onclick = async () => {
+    const b = $("download"), t = b.textContent;
+    b.textContent = "Getting it…"; b.disabled = true;
+    try {
+      const r = await fetch($("link").value);
+      if (!r.ok) throw new Error();
+      const blob = await r.blob();
+      const ext = blob.type === "image/jpeg" ? "jpg" : "png";
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `lamp-${new Date().toLocaleDateString("en-CA")}-${$("w").value}x${$("h").value}.${ext}`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      b.textContent = "Downloaded";
+    } catch { b.textContent = "Couldn't download"; }
+    b.disabled = false;
+    setTimeout(() => (b.textContent = t), 1500);
+  };
 
   // ?from=<link> opens with that link loaded
   const start = new URLSearchParams(location.search).get("from");
