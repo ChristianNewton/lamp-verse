@@ -1580,7 +1580,7 @@ def _home_passage(img, text, ref, ctx, color, shadow=False):
     top, room = h * 0.09, h * (0.41 if w < h * 0.8 else 0.37) - h * 0.09
     for size in range(int(w * 0.052), int(w * 0.036) - 1, -1):
         reg, bold = _font("verse", size, "Regular"), _font("verse", int(size * 0.64), "Bold")
-        semi = _font("verse", size, "SemiBold")  # today's verse, sturdier so it reads over any photo
+        semi = _font("verse", size, "Medium")  # today's verse, a touch sturdier (a shadow muddied it on light skies)
         lh, sp = int(size * 1.42), dr.textlength(" ", font=reg)
         lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width), semi)
         if len(lines) * lh <= room:
@@ -1891,7 +1891,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
             img = img.filter(ImageFilter.GaussianBlur(w / 40))
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
         if context is not None and text:  # In context: the whole passage, faint, behind the apps
-            _home_passage(img, text, ref, context, fg_c, shadow=theme in arts and sum(_hex(fg_c)) >= 380)
+            _home_passage(img, text, ref, context, fg_c)
         return _encode(img, theme in arts)
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
