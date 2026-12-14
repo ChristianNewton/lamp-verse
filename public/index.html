@@ -1008,6 +1008,7 @@
   // from /w/<id>/<WxH>, so picking one here never changes what the phone shows.
   let phoneSize = "1206x2622";
   const ideaImgs = [];  // the idea pictures, resized to the device's shape by sizeIdeas()
+  const ideaBtns = [];  // [button, idea], to hide the ideas a device can't use
   let ideaSize = "";
   let phoneOs = "iphone";    // whether that phone is an iPhone or an Android (Android pictures sit lower)
   let phoneOpt = null;       // the exact phone option last chosen, for the device pills
@@ -1033,7 +1034,7 @@
     if ($("font").value) p.set("font", $("font").value);
     if ($("textsize").value) p.set("textsize", $("textsize").value);
     if (place) p.set("place", place);
-    if (fill) p.set("fill", "1");
+    if (opts.fill ?? fill) p.set("fill", "1");
     if ($("widgets-on").checked) p.set("widgets", "1");
     // Android lock screen clocks sit lower and bigger than iPhone's
     else if (isAndroid()) p.set("top", "0.36");
@@ -1046,7 +1047,11 @@
     const cal = opts.cal || [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
     if (cal.length) p.set("cal", cal.join(","));
     if ($("note").value.trim()) p.set("note", $("note").value.trim());
-    if ($("homepassage-on").checked) {
+    if (opts.home) {  // an idea's own Home Screen settings
+      p.set("homepassage", "1");
+      if (opts.home.pos && opts.home.pos !== "top") p.set("homepos", opts.home.pos);
+      if (opts.home.tint) p.set("tint", "1");
+    } else if ($("homepassage-on").checked) {
       p.set("homepassage", "1");
       if (homeRows === "2") p.set("homerows", "2");
       if (homePos !== "top") p.set("homepos", homePos);
@@ -1151,7 +1156,7 @@
     modelHint();
     renderSetup();
     if (!onPhone) queueQR();
-    if (ideaImgs.length) sizeIdeas();
+    if (ideaImgs.length) { sizeIdeas(); showIdeas(); }
     if (ready && wid) queueSave();
     credit();
   }
@@ -1237,17 +1242,23 @@
   });
 
   // ---- ideas: today's verse in combinations that work well; tap to use one
+  // each picked by looking at real renders: readable on its photo, nothing crowded. home: a Home Screen idea
+  // (its picture is the Home Screen); fill: the Mac's Full page. Phone/iPad-only and Mac-only ones hide elsewhere.
   const IDEAS = [
+    { l: "context", t: "peaks", name: "In context" },
+    { l: "context", t: "peaks", home: { pos: "top", tint: true }, name: "Home Screen too" },
+    { l: "context", t: "peaks", fill: true, name: "Full page" },
+    { l: "context", t: "dusk", cal: ["month", "countdown"], name: "Passage + calendar" },
     { l: "elegant", t: "haze", cal: ["month"], name: "Month calendar" },
-    { l: "bold", t: "stars", cal: ["weekcal"], name: "Week calendar" },
-    { l: "classic", t: "dark", cal: ["dots"], name: "Year in dots" },
     { l: "elegant", t: "night", cal: ["season", "countdown"], season: true, name: "Church season" },
+    { l: "quiet", t: "lake", cal: ["lastweek"], name: "A week ago" },
+    { l: "classic", t: "starlit", cal: ["month", "dots"], name: "Year at a glance" },
+    { l: "bold", t: "stars", cal: ["weekcal"], name: "Week calendar" },
     { l: "statement", t: "sepia", cal: ["reading"], name: "Bible in a year" },
     { l: "orbit", t: "ridges", cal: [], week: true, name: "Verse of the week" },
-    { l: "context", t: "night", name: "In context" },
 
-    { l: "framed", t: "lake" }, { l: "orbit", t: "pines" }, { l: "elegant", t: "peaks" },
-    { l: "sideways", t: "dark" }, { l: "lettered", t: "dunes" }, { l: "bold", t: "woods" },
+    { l: "framed", t: "lake" }, { l: "elegant", t: "peaks" }, { l: "lettered", t: "dunes" },
+    { l: "bold", t: "woods" }, { l: "collage", t: "prism" }, { l: "sideways", t: "dark" },
   ];
   // idea pictures in the shape of the chosen device (tall phone, square iPad, wide Mac), redrawn when it changes
   function sizeIdeas() {
@@ -1261,8 +1272,13 @@
     g.dataset.shape = w > h * 1.2 ? "wide" : w > h * 0.8 ? "square" : "tall";
     for (const [img, opts] of ideaImgs) img.src = link({ ...opts, size });
   }
+  function showIdeas() {  // Home Screen ideas only where there is one; Full page only on a Mac
+    const mac = device() === "mac";
+    for (const [b, idea] of ideaBtns) b.hidden = idea.fill ? !mac : idea.home ? mac : false;
+  }
   for (const idea of IDEAS) {
-    const opts = { layout: idea.l, theme: idea.t, cal: idea.cal || [], week: !!idea.week, season: !!idea.season };
+    const opts = { layout: idea.l, theme: idea.t, cal: idea.cal || [], week: !!idea.week, season: !!idea.season,
+                   fill: !!idea.fill, home: idea.home, screen: idea.home ? "home" : undefined };
     const b = document.createElement("button");
     b.type = "button";
     const img = new Image();
@@ -1270,8 +1286,15 @@
     img.alt = "";
     ideaImgs.push([img, opts]);
     b.append(img, idea.name || `${LAYOUTS[idea.l]}, ${cap(idea.t)}`);
+    ideaBtns.push([b, idea]);
     b.onclick = () => {
-      layout = idea.l; theme = idea.t;
+      layout = idea.l; theme = idea.t; fill = !!idea.fill;
+      if (idea.home) {  // turn the Home Screen verse on with this idea's settings, and show that screen
+        $("homepassage-on").checked = true;
+        $("tint-on").checked = !!idea.home.tint;
+        homePos = idea.home.pos || "top";
+        screen = "home";
+      } else screen = "lock";
       document.querySelectorAll("[data-cal]").forEach(c => (c.checked = opts.cal.includes(c.dataset.cal)));
       $("week-on").checked = opts.week;
       $("season-on").checked = opts.season;
@@ -1281,6 +1304,7 @@
     $("gallery").appendChild(b);
   }
   sizeIdeas();
+  showIdeas();
 
   // ---- saved wallpapers
   const clean = (t) => t.replace(/[|;]/g, " ").replace(/\s+/g, " ").trim();

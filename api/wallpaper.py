@@ -2302,7 +2302,9 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek
                 y += int(cs * 1.4)
             caption(d.strftime("%B"), "main")
             cell = grid(7, cs * 0.6)
-            k = max(1.0, min(1.3, cell / (cs * 2.3)))  # a wide calendar gets slightly larger numbers
+            # a wide calendar gets slightly larger numbers, but only on a tall phone: an iPad's or Mac's column
+            # is shorter for its width, and taller rows there would squeeze the verse
+            k = max(1.0, min(1.3, cell / (cs * 2.3))) if w < h * 0.55 else 1.0
             row = cs * 1.95 * k
             x0_ = start(6 * cell, cs * 0.6)
             y += int(cs * 1.2)
