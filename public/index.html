@@ -466,6 +466,11 @@
             </div>
           </div>
 
+          <div class="group" id="homepassage-group" hidden>
+            <h3>Home Screen</h3>
+            <label class="switch-row"><span>The whole passage<small>In context: the verses around today's, faint behind your apps, today's lit up</small></span><input type="checkbox" class="switch" id="homepassage-on"></label>
+          </div>
+
           <div class="group">
             <h3>Under the verse</h3>
             <label class="switch-row"><span>This month<small>A small calendar, today marked</small></span><input type="checkbox" class="switch" data-cal="month"></label>
@@ -998,6 +1003,7 @@
     const cal = opts.cal || [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
     if (cal.length) p.set("cal", cal.join(","));
     if ($("note").value.trim()) p.set("note", $("note").value.trim());
+    if ((opts.layout || layout) === "context" && $("homepassage-on").checked) p.set("homepassage", "1");
     const days = daysValue();
     if (days) p.set("days", days);
     if (opts.mode) p.set("mode", opts.mode);
@@ -1042,6 +1048,7 @@
   }
 
   function update() {
+    $("homepassage-group").hidden = layout !== "context";
     document.querySelectorAll(".swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.theme === theme));
     document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed", b.dataset.l === layout));
     document.querySelectorAll("#versions button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === $("version").value));
@@ -1106,7 +1113,7 @@
     pick.selected = true;
     modelChanged(pick === detectedOpt[k]);
   }));
-  for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize"]) $(id).onchange = update;
+  for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   let typing;
   for (const id of ["own", "note"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
@@ -1252,6 +1259,7 @@
     $("textsize").value = st.textsize || "";
     place = st.place || "";
     $("week-on").checked = st.period === "week";
+    $("homepassage-on").checked = st.homepassage === "1";
     $("season-on").checked = st.season === "1";
     if (st.verses) { $("source").value = "own"; $("own").value = st.verses; }
     else $("source").value = [...$("source").options].some(o => o.value === st.plan) ? st.plan : "";

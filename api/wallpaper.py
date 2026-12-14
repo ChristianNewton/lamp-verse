@@ -1571,7 +1571,8 @@ def _home_passage(img, text, ctx, color):
         return out + [(x, True, False, False) for x in a]
 
     nb, na = len(before.split()), len(after.split())
-    top, room = h * 0.12, h * 0.78
+    # under the status bar, and ending above the page dots and the dock (the bottom fifth on iPhone and iPad)
+    top, room = h * 0.11, h * (0.79 - 0.11)
     for size in range(int(w * 0.055), 13, -1):
         reg, bold = _font("verse", size, "Regular"), _font("verse", int(size * 0.64), "Bold")
         lh, sp = int(size * 1.45), dr.textlength(" ", font=reg)
@@ -1581,14 +1582,17 @@ def _home_passage(img, text, ctx, color):
     while len(lines) * lh > room and (nb or na):  # still too long at the smallest size: trim the ends
         nb, na = (nb - 1, na) if nb >= na and nb else (nb, na - 1)
         lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width))
-    mask = Image.new("L", (w, h), 0)
-    md = ImageDraw.Draw(mask)
+    # today's verse crisp and lit; the rest of the passage faint and softly out of focus around it
+    faint, lit = Image.new("L", (w, h), 0), Image.new("L", (w, h), 0)
+    fd, ld = ImageDraw.Draw(faint), ImageDraw.Draw(lit)
     y0 = top + (room - len(lines) * lh) / 2
     for i, line in enumerate(lines):
-        for (word, faint, isb, hot), x, wd in line:
+        for (word, _f, isb, hot), x, wd in line:
             f = bold if isb else reg
-            md.text((left + x, y0 + i * lh + (size * 0.1 if isb else 0)), word, font=f, fill=110 if hot else 55)
-    img.paste(Image.new("RGB", (w, h), color), (0, 0), mask)
+            (ld if hot else fd).text((left + x, y0 + i * lh + (size * 0.1 if isb else 0)), word, font=f,
+                                     fill=235 if hot else 95)
+    faint = faint.filter(ImageFilter.GaussianBlur(max(1.5, size * 0.09)))
+    img.paste(Image.new("RGB", (w, h), color), (0, 0), ImageChops.lighter(faint, lit))
 
 
 def _lay_context(dr, text, ref, w, box):
@@ -2072,6 +2076,9 @@ def countdown_label(d):
             return f"{n} day{'s' if n > 1 else ''} until {name}"
     return ""
 
+
+# What can go under the verse (cal=…). Images and saved links both check against this one list.
+CAL_OPTIONS = ("month", "weekcal", "dots", "season", "countdown", "reading", "week", "lastweek")
 
 LEFT_LAYOUTS = ("quiet", "editorial", "context")  # left-aligned layouts: the calendar lines up under them
 
@@ -2601,7 +2608,7 @@ def build(qs):
         size.update(top=_num(q.get("top"), 0.22, 0.1, 0.55, float), bottom=0.80, band_bottom=0.84)
     if q.get("format") == "story":  # for sharing: Instagram/Facebook story size, no clock to clear
         size = dict(w=1080, h=1920, top=0.10, bottom=0.90, band_bottom=0.90)
-    cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week", "lastweek"))
+    cal = tuple(x for x in q.get("cal", "").split(",") if x in CAL_OPTIONS)
     note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
     opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo,
                 font=q.get("font") if q.get("font") in FONT_CHOICES else None,
@@ -2614,7 +2621,7 @@ def build(qs):
     midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
     ttl = int((midnight - now).total_seconds())
 
-    if q.get("screen") == "home" and layout != "context":  # In context's Home Screen needs the verse too
+    if q.get("screen") == "home" and (layout != "context" or q.get("homepassage") != "1"):  # the passage is opt-in
         return render("", "", home=True, **opts), ttl
 
     real = False  # the real verse was fetched (not custom text or the built-in fallback)
@@ -2836,18 +2843,19 @@ SETTINGS = {
     "season": lambda v: v == "1",
     "plan": lambda v: v in PLANS or v == "awakeaz",
     "verses": lambda v: len(v) <= 400,
-    "cal": lambda v: all(x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week") for x in v.split(",")),
+    "cal": lambda v: all(x in CAL_OPTIONS for x in v.split(",")),
     "note": lambda v: len(v) <= 60,
     "days": lambda v: bool(v),
     "fg": lambda v: bool(HEX.match(v)),
     "accent": lambda v: bool(HEX.match(v)),
     "bg": lambda v: bool(HEX.match(v)),
     "home": lambda v: v == "1",  # also set the Home Screen
+    "homepassage": lambda v: v == "1",  # In context: the passage on the Home Screen too (off by default)
     "night": lambda v: v == "1",  # switch to the night version in the evening
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
 LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "widgets", "top", "period", "season",
-              "verses", "plan", "cal", "note", "days", "fg", "accent", "bg"]
+              "verses", "plan", "cal", "note", "days", "homepassage", "fg", "accent", "bg"]
 
 
 def _valid_tz(v):
