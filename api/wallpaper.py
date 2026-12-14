@@ -2028,7 +2028,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
                    w - edge, int(h * 0.80))
         if box[2] - box[0] > w * 0.22:
             _agenda(img, box, agenda["day"], agenda["events"], fg_c, muted, accent[0], on_light,
-                    agenda.get("now"), agenda.get("failed", False))
+                    agenda.get("failed", False), shadow=theme in arts and not on_light)
 
     return _encode(img, theme in arts)
 
@@ -3072,16 +3072,15 @@ def _fit_text(dr, text, font, width):
     return (text.rstrip() + "…") if text else ""
 
 
-def _agenda(img, box, first_day, events, fg, muted, accent, on_light, now=None, failed=False):
-    """Three days side by side, hour by hour, in box (x0, y0, x1, y1), on a soft panel."""
+def _agenda(img, box, first_day, events, fg, muted, accent, on_light, failed=False, shadow=False):
+    """Three days side by side, hour by hour, in box (x0, y0, x1, y1), set straight on the picture like the
+    verse (no panel). No "now" marker: it's a still picture, right only at the moment it was drawn."""
     x0, y0, x1, y1 = box
     W, H = x1 - x0, y1 - y0
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     dr = ImageDraw.Draw(layer)
     fgc, mut, acc = _hex(fg), _hex(muted), _hex(accent)
-    rad = int(W * 0.03)
-    dr.rounded_rectangle(box, radius=rad, fill=(255, 255, 255, 120) if on_light else (0, 0, 0, 92))
-    pad = int(W * 0.045)
+    pad = int(W * 0.02)
     u = H / 100  # a unit of height
     head_f = _font("sans", u * 2.9, "SemiBold")
     sub_f = _font("sans", u * 2.1, "Medium")
@@ -3152,10 +3151,11 @@ def _agenda(img, box, first_day, events, fg, muted, accent, on_light, now=None, 
         ds = datetime.combine(d, datetime.min.time())
         de = ds + timedelta(days=1)
         todays = []
+        shortest = timedelta(hours=max(1 / 3, u * 3.0 / ph))  # the smallest block drawn: lanes must allow for it
         for s, e, title, _ in timed:
             a, b = max(s, ds), min(e, de)
             if b > a or (s == e and ds <= s < de):
-                todays.append([a, max(b, a + timedelta(minutes=20)), title, s])
+                todays.append([a, max(b, a + shortest), title, s])
         lanes_end, groups, cur, cur_end = [], [], [], None
         for ev in todays:  # cluster overlapping events, then give each a lane within its cluster
             if cur and ev[0] >= cur_end:
@@ -3199,12 +3199,10 @@ def _agenda(img, box, first_day, events, fg, muted, accent, on_light, now=None, 
     if failed:
         msg = "Couldn't load your calendar"
         dr.text(((gx0 + gx1) / 2, (gy0 + gy1) / 2), msg, font=sub_f, fill=mut + (255,), anchor="mm")
-    elif now is not None and now.date() == first_day and h0 <= now.hour < h1:  # where the day stood
-        ny = gy0 + (now.hour + now.minute / 60 - h0) * ph
-        dr.line((gx0 + col_w * 0.02, ny, gx0 + col_w * 0.98, ny), fill=acc + (255,), width=max(2, int(u * 0.25)))
-        r = u * 0.55
-        dr.ellipse((gx0 + col_w * 0.02 - r, ny - r, gx0 + col_w * 0.02 + r, ny + r), fill=acc + (255,))
     base = img.convert("RGBA")
+    if shadow:  # the same soft dark halo the verse gets on busy photos
+        halo = layer.getchannel("A").filter(ImageFilter.GaussianBlur(u * 1.2)).point(lambda v: int(v * 0.45))
+        base.paste(Image.new("RGBA", img.size, (0, 0, 0, 255)), (0, 0), halo)
     base.alpha_composite(layer)
     img.paste(base.convert("RGB"))
 
@@ -3325,7 +3323,7 @@ def build(qs):
                     home_pos=q.get("homepos") if q.get("homepos") in ("middle", "bottom") else "top",
                     **{**opts, "context": ctx}), ttl
     if q.get("agenda") and size["w"] > size["h"] * 1.2 and q.get("fill") != "1":  # a Mac: their calendar beside it
-        agenda = {"day": today, "events": [], "now": now.replace(tzinfo=None)}
+        agenda = {"day": today, "events": []}
         try:
             try:
                 ical = load_settings(q["agenda"]).get("ical")
