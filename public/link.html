@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Lamp · Link builder</title>
+<link rel="icon" href="/favicon.png">
+<style>
+  /* A plain tool page for dashboards, frames and screens: not linked from the main site. */
+  :root {
+    --night: #0F1220; --surface: #171B2E; --raised: #20253B; --hair: #2E3450; --edge: #646A8E;
+    --ink: #F3EEE6; --muted: #A7A3B8; --wick: #F5A35C; --on-wick: #1A1206; --error: #FF8A7A; --ok: #8FD3A8;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    --mono: ui-monospace, Menlo, monospace;
+    color-scheme: dark; accent-color: var(--wick);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 15px/1.5 var(--sans); }
+  .page { max-width: 1180px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lede { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  a { color: var(--wick); }
+  .grid { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 28px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 18px; }
+  .card + .card { margin-top: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 4px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .row.three { grid-template-columns: 1fr 1fr 1fr; }
+  .field { margin-bottom: 12px; }
+  input[type=text], input[type=url], input[type=number], select, textarea {
+    width: 100%; background: var(--raised); color: var(--ink); border: 1px solid var(--hair); border-radius: 8px;
+    padding: 8px 10px; font: inherit; font-size: 14px;
+  }
+  textarea { font-family: var(--mono); font-size: 12px; resize: vertical; min-height: 56px; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--wick); outline-offset: 1px; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-bottom: 12px; }
+  .checks label, .inline { display: flex; gap: 8px; align-items: center; color: var(--ink); font-size: 14px; margin: 0; }
+  .colors { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 4px; }
+  .colors label { display: flex; gap: 6px; align-items: center; color: var(--ink); font-size: 14px; margin: 0; }
+  input[type=color] { width: 32px; height: 26px; padding: 0; border: 1px solid var(--hair); border-radius: 6px; background: none; }
+  button { font: inherit; font-size: 14px; border-radius: 8px; border: 1px solid var(--hair); background: var(--raised);
+    color: var(--ink); padding: 8px 14px; cursor: pointer; }
+  button.primary { background: var(--wick); color: var(--on-wick); border-color: var(--wick); font-weight: 600; }
+  .load { display: flex; gap: 8px; }
+  .msg { font-size: 13px; color: var(--muted); margin: 8px 0 0; min-height: 1.2em; }
+  .msg.bad { color: var(--error); }
+  .msg.good { color: var(--ok); }
+  .out { display: flex; gap: 8px; margin-bottom: 10px; }
+  .out input { font-family: var(--mono); font-size: 12px; }
+  .stage { position: sticky; top: 16px; }
+  .frame { background: repeating-conic-gradient(#1b1f33 0 25%, #222741 0 50%) 0 0 / 20px 20px; border: 1px solid var(--hair);
+    border-radius: 12px; display: grid; place-items: center; padding: 14px; min-height: 240px; }
+  .frame img { display: block; max-width: 100%; max-height: 70vh; border-radius: 6px; box-shadow: 0 6px 30px #0008;
+    transition: opacity .2s; }
+  .frame img.loading { opacity: .45; }
+  .size-note { color: var(--muted); font-size: 13px; margin: 8px 0 14px; }
+  .hidden { display: none !important; }
+  small { color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1>Link builder</h1>
+  <p class="lede">A fixed Lamp picture link at any size, for a dashboard, a digital photo frame or a screen. It shows
+    the verse of the day every day. Paste a link you already have to start from it, adjust, then copy the new one.
+    <a href="/">Back to Lamp</a></p>
+
+  <div class="grid">
+    <div>
+      <section class="card">
+        <h2>Start from a link</h2>
+        <div class="load">
+          <input type="url" id="from" placeholder="A Lamp link: /verse.png?…, /w/… or /today.json?…" spellcheck="false">
+          <button type="button" id="load">Load</button>
+        </div>
+        <p class="msg" id="load-msg"></p>
+      </section>
+
+      <section class="card">
+        <h2>Size</h2>
+        <div class="field">
+          <label for="preset">Screen</label>
+          <select id="preset">
+            <option value="1920x1080">Landscape 1920 × 1080</option>
+            <option value="2560x1440">Landscape 2560 × 1440</option>
+            <option value="1280x800">Tablet landscape 1280 × 800</option>
+            <option value="1080x1920">Portrait 1080 × 1920</option>
+            <option value="800x1280">Tablet portrait 800 × 1280</option>
+            <option value="1024x1024">Square 1024 × 1024</option>
+            <option value="1206x2622">iPhone 1206 × 2622</option>
+            <option value="2752x2752">iPad 2752 × 2752</option>
+            <option value="3024x1964">Mac 3024 × 1964</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <div class="row">
+          <div><label for="w">Width</label><input type="number" id="w" min="600" max="3456" value="1920"></div>
+          <div><label for="h">Height</label><input type="number" id="h" min="1000" max="3200" value="1080"></div>
+        </div>
+        <p class="size-note" id="size-note"></p>
+      </section>
+
+      <section class="card">
+        <h2>Look</h2>
+        <div class="row">
+          <div><label for="theme">Style</label><select id="theme"></select></div>
+          <div><label for="layout">Layout</label><select id="layout"></select></div>
+        </div>
+        <div class="row three">
+          <div><label for="font">Font</label>
+            <select id="font"><option value="">Serif</option><option value="sans">Clean</option><option value="italic">Italic</option></select></div>
+          <div><label for="textsize">Text size</label>
+            <select id="textsize"><option value="">Regular</option><option value="small">Smaller</option><option value="large">Larger</option></select></div>
+          <div><label for="place">Position</label>
+            <select id="place"><option value="">Auto</option><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div>
+        </div>
+        <div class="field">
+          <label class="inline"><input type="checkbox" id="clear"> Transparent background <small>(PNG, for cards over your own background)</small></label>
+        </div>
+        <div class="field">
+          <label class="inline"><input type="checkbox" id="colors-on"> My own colors</label>
+        </div>
+        <div class="colors hidden" id="colors">
+          <label><input type="color" id="fg" value="#f2ede4"> Text</label>
+          <label><input type="color" id="accent" value="#f5a35c"> Highlight</label>
+          <label id="bg-wrap"><input type="color" id="bg" value="#141416"> Background</label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Verse and extras</h2>
+        <div class="row">
+          <div><label for="version">Translation</label><select id="version"><option value="">Default</option></select></div>
+          <div><label for="tz">Time zone</label><input type="text" id="tz" spellcheck="false"></div>
+        </div>
+        <div class="checks" id="cals">
+          <label><input type="checkbox" data-cal="month"> This month</label>
+          <label><input type="checkbox" data-cal="weekcal"> This week</label>
+          <label><input type="checkbox" data-cal="dots"> Year in dots</label>
+          <label><input type="checkbox" data-cal="season"> Church season</label>
+          <label><input type="checkbox" data-cal="countdown"> Countdown</label>
+          <label><input type="checkbox" data-cal="reading"> Bible in a year</label>
+          <label><input type="checkbox" data-cal="lastweek"> A week ago</label>
+          <label><input type="checkbox" id="week"> Same verse all week</label>
+        </div>
+        <div class="field">
+          <label for="other">Other settings <small>(kept from the link you loaded; see the README)</small></label>
+          <textarea id="other" spellcheck="false" placeholder="like note=Pray for Mom&amp;season=1"></textarea>
+        </div>
+      </section>
+    </div>
+
+    <div class="stage">
+      <section class="card">
+        <h2>Your link</h2>
+        <div class="out"><input type="text" id="link" readonly><button type="button" class="primary" data-copy="link">Copy</button></div>
+        <div class="out hidden" id="personal-row"><input type="text" id="personal" readonly><button type="button" data-copy="personal">Copy</button></div>
+        <p class="msg hidden" id="personal-note">The second link stays tied to the saved wallpaper you loaded: it follows changes made on the site, at this size.</p>
+        <div class="out"><input type="text" id="json" readonly><button type="button" data-copy="json">Copy</button></div>
+        <p class="msg">The first is the picture; the last is today's verse as text (JSON) for a text card or speaker.</p>
+      </section>
+      <section class="card">
+        <h2>Preview</h2>
+        <div class="frame"><img id="preview" alt="Preview of the picture"></div>
+        <p class="msg" id="prev-msg"></p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const LAYOUTS = { classic: "Classic", quiet: "Quiet", editorial: "Editorial", context: "In context", elegant: "Elegant",
+    bold: "Bold", collage: "Collage", framed: "Framed", statement: "Statement", sideways: "Sideways", lettered: "Lettered",
+    orbit: "Orbit", keyword: "Keyword", random: "Surprise me", fill: "Full page (wide screens)" };
+  const PLAIN = { dark: "Dark", light: "Light", sepia: "Sepia", night: "Night", random: "Surprise me" };
+  // what the form edits; everything else from a loaded link is kept in "Other settings"
+  const OWN = ["w", "h", "theme", "layout", "fill", "font", "textsize", "place", "bg", "fg", "accent", "version", "tz", "cal", "period"];
+  let personal = "";  // a /w/<id> link that was loaded
+  const colorSet = new Set();  // which of fg, accent, bg are the visitor's own
+
+  for (const [k, v] of Object.entries(LAYOUTS)) $("layout").add(new Option(v, k));
+  for (const [k, v] of Object.entries(PLAIN)) $("theme").add(new Option(v, k));
+  $("tz").value = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Phoenix";
+
+  fetch("/themes.json").then(r => r.json()).then(j => {
+    const g = document.createElement("optgroup"); g.label = "Photos and art";
+    for (const p of [...j.photos].sort()) g.append(new Option(p.charAt(0).toUpperCase() + p.slice(1), p));
+    $("theme").append(g);
+    if (pendingTheme) { setSelect("theme", pendingTheme); pendingTheme = ""; build(); }
+  }).catch(() => {});
+  fetch("/versions.json").then(r => r.json()).then(list => {
+    for (const v of list) $("version").add(new Option(`${v.abbreviation}${v.title ? " · " + v.title : ""}`, v.id));
+    if (pendingVersion) { setSelect("version", pendingVersion); pendingVersion = ""; build(); }
+  }).catch(() => {});
+  let pendingTheme = "", pendingVersion = "";
+
+  function setSelect(id, v) {
+    const sel = $(id);
+    if (v && ![...sel.options].some(o => o.value === v)) {
+      if (id === "theme") pendingTheme = v;
+      if (id === "version") pendingVersion = v;
+      sel.add(new Option(v, v));  // until the list loads (or a value only the server knows)
+    }
+    sel.value = v || sel.options[0].value;
+  }
+
+  function params() {
+    const p = new URLSearchParams();
+    const w = Math.round(+$("w").value || 1920), h = Math.round(+$("h").value || 1080);
+    p.set("theme", $("theme").value);
+    p.set("tz", $("tz").value.trim() || "America/Phoenix");
+    p.set("w", w); p.set("h", h);
+    if ($("version").value) p.set("version", $("version").value);
+    const l = $("layout").value;
+    if (l === "fill") p.set("fill", "1");
+    else if (l !== "classic") p.set("layout", l);
+    if ($("font").value) p.set("font", $("font").value);
+    if ($("textsize").value) p.set("textsize", $("textsize").value);
+    if ($("place").value) p.set("place", $("place").value);
+    if ($("week").checked) p.set("period", "week");
+    const cal = [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
+    if (cal.length) p.set("cal", cal.join(","));
+    for (const [k, v] of new URLSearchParams($("other").value.trim().replace(/^[?&]+/, ""))) if (!OWN.includes(k) && v !== "") p.append(k, v);
+    if ($("colors-on").checked)  // only the colors that were loaded or changed
+      for (const k of colorSet) if (!(k === "bg" && $("clear").checked)) p.set(k, $(k).value.slice(1));
+    if ($("clear").checked) p.set("bg", "none");
+    return p;
+  }
+
+  let timer, shown = "";
+  function build() {
+    const w = +$("w").value, h = +$("h").value;
+    const p = params();
+    const url = `${location.origin}/verse.png?${p}`;
+    $("link").value = url;
+    const tp = new URLSearchParams(p); for (const k of ["w", "h", "bg", "fg", "accent", "place", "fill", "font", "textsize"]) tp.delete(k);
+    $("json").value = `${location.origin}/today.json?${tp}`;
+    $("personal-row").classList.toggle("hidden", !personal);
+    $("personal-note").classList.toggle("hidden", !personal);
+    if (personal) $("personal").value = `${personal}/${w}x${h}`;
+    const wide = w > h * 1.2, squareish = w > h * 0.62;
+    $("size-note").textContent = (w < 600 || w > 3456 || h < 1000 || h > 3200)
+      ? "Lamp draws 600–3456 wide and 1000–3200 tall; outside that it uses the nearest size it can. For a small screen, pick a larger size with the same shape and let the screen scale it down."
+      : wide ? "Wide: the verse sits in a column (Position picks where) with the picture around it."
+      : squareish ? "Square-ish: the verse sits in a column in the middle." : "Tall: laid out like a phone Lock Screen, with room left for a clock at the top.";
+    $("place").disabled = !wide;
+    $("bg-wrap").classList.toggle("hidden", $("clear").checked);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (url === shown) return;
+      shown = url;
+      $("preview").classList.add("loading");
+      $("prev-msg").textContent = "Drawing…";
+      $("preview").src = url;
+    }, 450);
+  }
+  $("preview").onload = () => { $("preview").classList.remove("loading"); $("prev-msg").textContent = `${$("w").value} × ${$("h").value}`; };
+  $("preview").onerror = () => { $("preview").classList.remove("loading"); $("prev-msg").textContent = "Couldn't draw that. Check the settings and try again."; };
+
+  function apply(q) {
+    const get = (k) => q.get(k) || "";
+    const w = get("w") || "1206", h = get("h") || "2622";
+    $("w").value = w; $("h").value = h;
+    $("preset").value = [...$("preset").options].some(o => o.value === `${w}x${h}`) ? `${w}x${h}` : "custom";
+    setSelect("theme", get("theme") || "dark");
+    setSelect("layout", get("fill") === "1" ? "fill" : (get("layout") || "classic"));
+    $("font").value = get("font"); $("textsize").value = get("textsize"); $("place").value = get("place");
+    setSelect("version", get("version"));
+    if (get("tz")) $("tz").value = get("tz");
+    const cal = get("cal").split(",");
+    document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
+    $("week").checked = get("period") === "week";
+    $("clear").checked = get("bg") === "none";
+    const own = ["fg", "accent", "bg"].filter(k => /^[0-9a-f]{6}$/i.test(get(k)));
+    $("colors-on").checked = own.length > 0;
+    colorSet.clear();
+    for (const k of own) { $(k).value = "#" + get(k); colorSet.add(k); }
+    $("colors").classList.toggle("hidden", !own.length);
+    const rest = new URLSearchParams();
+    for (const [k, v] of q) if (!OWN.includes(k) && !["id", "today", "ical", "night"].includes(k)) rest.append(k, v);
+    $("other").value = rest.toString();
+  }
+
+  async function load() {
+    const msg = $("load-msg");
+    msg.className = "msg"; msg.textContent = "";
+    let u;
+    try { u = new URL($("from").value.trim(), location.origin); } catch { msg.className = "msg bad"; msg.textContent = "That isn't a link."; return; }
+    personal = "";
+    const m = u.pathname.match(/^\/w\/([A-Za-z0-9_-]+)(?:\.json)?(?:\/(\d{3,4})x(\d{3,4}))?/);
+    try {
+      if (m) {  // a saved wallpaper: start from its settings
+        const r = await fetch(`/w/${m[1]}.json`);
+        if (!r.ok) throw new Error("That saved wallpaper wasn't found.");
+        const j = await r.json();
+        const q = new URLSearchParams(j.settings);
+        if (m[2]) { q.set("w", m[2]); q.set("h", m[3]); }
+        if (j.settings.ical) q.set("agenda", m[1]);  // its Mac calendar, looked up by id (wide sizes only)
+        apply(q);
+        personal = `${location.origin}/w/${m[1]}`;
+        msg.className = "msg good"; msg.textContent = "Loaded your saved wallpaper's settings.";
+      } else if (/\/(verse|home)\.png$|\/today\.json$/.test(u.pathname) || u.search) {
+        const q = new URLSearchParams(u.search);
+        if (u.pathname.endsWith("/home.png") && !q.has("screen")) q.set("screen", "home");
+        if (q.get("id")) {  // today.json?id=… stands for a saved wallpaper
+          const r = await fetch(`/w/${q.get("id")}.json`);
+          if (r.ok) { const j = await r.json(); for (const [k, v] of Object.entries(j.settings)) if (!q.has(k)) q.set(k, v); personal = `${location.origin}/w/${q.get("id")}`; }
+        }
+        apply(q);
+        msg.className = "msg good"; msg.textContent = "Loaded.";
+      } else throw new Error("That doesn't look like a Lamp link.");
+    } catch (e) { msg.className = "msg bad"; msg.textContent = e.message || "Couldn't load that link."; }
+    build();
+  }
+  $("load").onclick = load;
+  $("from").onkeydown = (e) => { if (e.key === "Enter") load(); };
+
+  $("preset").onchange = () => {
+    if ($("preset").value !== "custom") [$("w").value, $("h").value] = $("preset").value.split("x");
+    build();
+  };
+  for (const id of ["w", "h"]) $(id).oninput = () => {
+    const v = `${$("w").value}x${$("h").value}`;
+    $("preset").value = [...$("preset").options].some(o => o.value === v) ? v : "custom";
+    build();
+  };
+  for (const k of ["fg", "accent", "bg"]) $(k).oninput = () => { colorSet.add(k); build(); };
+  $("colors-on").onchange = () => { $("colors").classList.toggle("hidden", !$("colors-on").checked); build(); };
+  document.querySelectorAll("select, input:not(#from):not(#link):not(#json):not(#personal), textarea").forEach(el => {
+    if (!el.oninput && !el.onchange) el.addEventListener(el.matches("input[type=text], textarea") ? "input" : "change", build);
+  });
+  document.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
+    const v = $(b.dataset.copy).value;
+    try { await navigator.clipboard.writeText(v); } catch { $(b.dataset.copy).select(); document.execCommand("copy"); }
+    const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
+  });
+
+  // ?from=<link> opens with that link loaded
+  const start = new URLSearchParams(location.search).get("from");
+  if (start) { $("from").value = start; load(); } else build();
+</script>
+</body>
+</html>

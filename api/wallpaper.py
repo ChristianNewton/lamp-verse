@@ -50,6 +50,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from zoneinfo import ZoneInfo
@@ -1874,7 +1875,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
            period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, font=None,
            textsize=None, place="auto", context=None, lastweek=None, fill=False, home_rows=3,
-           home_pos="top", tint=False, tint_only=False):
+           home_pos="top", tint=False, tint_only=False, agenda=None):
     arts = ART
     if photo:  # the visitor's own photo, centered
         theme = "_photo"
@@ -1969,6 +1970,8 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         dx = (full_w - w) // 2
         if full_w > h * 1.2:  # a Mac: room to set the column at either side too
             spots = {"left": int(full_w * 0.06), "center": dx, "right": full_w - w - int(full_w * 0.06)}
+            if agenda is not None:  # a calendar takes the other side: the verse goes left unless asked right
+                place = "right" if place == "right" else "left"
             if place == "auto":
                 place = _calm_spot(img, spots, w) if theme in arts else "center"
             dx = spots.get(place, dx)
@@ -2015,6 +2018,17 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     img.paste(Image.new("RGB", (w, h), muted), (0, 0), masks["sub"])
     if masks["accent"].getbbox():
         img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
+    if agenda is not None and w > h * 1.2:  # the Mac calendar, on the side away from the verse
+        col = _ink(masks) or (dx, 0, dx + w, h)
+        gap, edge = int(w * 0.045), int(w * 0.06)
+        if place == "right":
+            box = (edge, int(h * 0.14), min(col[0], dx) - gap, int(h * 0.80))
+        else:
+            box = (max(col[2], dx + int(h * 0.62) if layout != "context" else col[2]) + gap, int(h * 0.14),
+                   w - edge, int(h * 0.80))
+        if box[2] - box[0] > w * 0.22:
+            _agenda(img, box, agenda["day"], agenda["events"], fg_c, muted, accent[0], on_light,
+                    agenda.get("now"), agenda.get("failed", False))
 
     return _encode(img, theme in arts)
 
@@ -2787,6 +2801,414 @@ def _render_clear(text, ref, **opts):
     return buf.getvalue()
 
 
+# ---- a calendar beside the verse on a Mac: the next three days, hour by hour, from the visitor's iCal link
+AGENDA_DAYS = 3
+_ics_cache = {}  # url -> (fetched at, text)
+
+
+def _public_host(url):
+    """Refuse links to this server's own network (an iCal link is fetched by the server)."""
+    import ipaddress
+    import socket
+    p = urllib.parse.urlparse(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise ValueError("not a web link")
+    if os.environ.get("LAMP_ALLOW_LOCAL_ICAL") == "1":  # local testing only
+        return
+    for info in socket.getaddrinfo(p.hostname, p.port or (443 if p.scheme == "https" else 80)):
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global:
+            raise ValueError("not a public address")
+
+
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _public_host(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch_ics(url):
+    """The calendar's text, fetched at most every 10 minutes per instance (the image itself is cached 15)."""
+    url = re.sub(r"^webcal://", "https://", url.strip(), flags=re.I)
+    hit = _ics_cache.get(url)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    _public_host(url)
+    opener = urllib.request.build_opener(_CheckedRedirect)
+    req = urllib.request.Request(url, headers={"User-Agent": "Lamp wallpaper (calendar)", "Accept": "text/calendar, */*"})
+    with opener.open(req, timeout=8) as r:
+        data = r.read(5_000_001)
+    if len(data) > 5_000_000:
+        raise ValueError("calendar too large")
+    text = data.decode("utf-8", "replace")
+    if "BEGIN:VCALENDAR" not in text[:2000].upper():
+        raise ValueError("not an iCal calendar")
+    _ics_cache[url] = (time.time(), text)
+    return text
+
+
+def _ics_unescape(v):
+    return re.sub(r"\\([nN,;\\])", lambda m: " " if m.group(1) in "nN" else m.group(1), v).strip()
+
+
+def _ics_dt(value, params, tz):
+    """(aware datetime, all_day). A date alone is all day; a floating time is the visitor's time zone."""
+    value = value.strip()
+    if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", value):
+        d = datetime.strptime(value[:8], "%Y%m%d")
+        return d.replace(tzinfo=tz), True
+    d = datetime.strptime(value[:15], "%Y%m%dT%H%M%S")
+    if value.endswith("Z"):
+        return d.replace(tzinfo=ZoneInfo("UTC")), False
+    zone = tz
+    if params.get("TZID"):
+        try:
+            zone = ZoneInfo(params["TZID"].strip('"'))
+        except Exception:  # noqa: BLE001  e.g. a Windows zone name: assume the visitor's own
+            zone = tz
+    return d.replace(tzinfo=zone), False
+
+
+def _ics_duration(v):
+    m = re.fullmatch(r"([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", v.strip())
+    if not m:
+        return None
+    sign, wk, d, hh, mm, ss = m.groups()
+    td = timedelta(weeks=int(wk or 0), days=int(d or 0), hours=int(hh or 0), minutes=int(mm or 0), seconds=int(ss or 0))
+    return -td if sign == "-" else td
+
+
+_WD = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+
+
+def _nth_weekday(y, m, spec):
+    """BYDAY like 2TU or -1FR in month m of year y -> that day, or None."""
+    mm = re.fullmatch(r"([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)", spec)
+    if not mm:
+        return []
+    n, wd = int(mm.group(1) or 0), _WD[mm.group(2)]
+    first = date(y, m, 1)
+    days = [first + timedelta(days=i) for i in range(31)]
+    days = [d for d in days if d.month == m and d.weekday() == wd]
+    if not n:
+        return days
+    return [days[n - 1 if n > 0 else n]] if -len(days) <= n <= len(days) and n else []
+
+
+def _occurrences(start, rule, until_limit):
+    """Wall-clock start times (naive) of a repeating event, from its first through until_limit (naive)."""
+    r = dict(p.split("=", 1) for p in rule.split(";") if "=" in p)
+    freq, step = r.get("FREQ"), max(1, int(r.get("INTERVAL", "1") or 1))
+    count = int(r["COUNT"]) if r.get("COUNT", "").isdigit() else None
+    until = None
+    if r.get("UNTIL"):
+        u = r["UNTIL"]
+        until = datetime.strptime(u[:8], "%Y%m%d") + timedelta(days=1) if len(u) == 8 else datetime.strptime(u[:15], "%Y%m%dT%H%M%S")
+    byday = [x for x in r.get("BYDAY", "").split(",") if x]
+    bymd = [int(x) for x in r.get("BYMONTHDAY", "").split(",") if x.lstrip("-").isdigit()]
+    bymonth = [int(x) for x in r.get("BYMONTH", "").split(",") if x.isdigit()]
+    t = start.time()
+    made, k = 0, 0
+    while k < 20000:
+        if freq == "DAILY":
+            cands = [start + timedelta(days=k * step)]
+            if byday:
+                cands = [c for c in cands if any(c.weekday() == _WD.get(b[-2:]) for b in byday)]
+        elif freq == "WEEKLY":
+            wk0 = (start - timedelta(days=start.weekday())).date() + timedelta(weeks=k * step)
+            wds = sorted(_WD[b[-2:]] for b in byday if b[-2:] in _WD) or [start.weekday()]
+            cands = [datetime.combine(wk0 + timedelta(days=wd), t) for wd in wds]
+        elif freq in ("MONTHLY", "YEARLY"):
+            if freq == "MONTHLY":
+                mi = start.month - 1 + k * step
+                months = [(start.year + mi // 12, mi % 12 + 1)]
+            else:
+                months = [(start.year + k * step, m) for m in (bymonth or [start.month])]
+            cands = []
+            for y, m in months:
+                if byday:
+                    ds = [d for b in byday for d in _nth_weekday(y, m, b)]
+                else:
+                    last = (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)).day
+                    ds = []
+                    for md in (bymd or [start.day]):
+                        md = md if md > 0 else last + 1 + md
+                        if 1 <= md <= last:
+                            ds.append(date(y, m, md))
+                cands += [datetime.combine(d, t) for d in sorted(ds)]
+        else:
+            return [start]
+        k += 1
+        out_of_range = False
+        for c in cands:
+            if c < start:
+                continue
+            if (until and c > until) or (count is not None and made >= count):
+                return
+            if c > until_limit:
+                out_of_range = True
+                break
+            made += 1
+            yield c
+        if out_of_range:
+            return
+
+
+def agenda_events(text, tz, first_day, days=AGENDA_DAYS):
+    """The events in [first_day, first_day + days) in time zone tz:
+    a list of (start, end, title, all_day) with naive local datetimes."""
+    text = re.sub(r"\r?\n[ \t]", "", text)
+    events, overrides, cur, depth = [], {}, None, 0
+    for line in text.splitlines():
+        u = line.upper()
+        if u.startswith("BEGIN:"):
+            if u == "BEGIN:VEVENT" and cur is None:
+                cur, depth = {"EXDATE": []}, 0
+            elif cur is not None:
+                depth += 1
+            continue
+        if u.startswith("END:"):
+            if cur is not None:
+                if u == "END:VEVENT" and depth == 0:
+                    events.append(cur)
+                    cur = None
+                else:
+                    depth -= 1
+            continue
+        if cur is None or depth:
+            continue
+        # NAME;PARAM=..;PARAM="..:..":VALUE
+        m = re.match(r'([A-Za-z0-9-]+)((?:;[^:;"]+=(?:"[^"]*"|[^:;]*))*):(.*)', line)
+        if not m:
+            continue
+        name, params = m.group(1).upper(), {}
+        for p in re.findall(r';([^=;]+)=("[^"]*"|[^;:]*)', m.group(2)):
+            params[p[0].upper()] = p[1].strip('"')
+        if name == "EXDATE":
+            cur["EXDATE"] += [(v, params) for v in m.group(3).split(",")]
+        else:
+            cur[name] = (m.group(3), params)
+
+    lo = datetime.combine(first_day, datetime.min.time())
+    hi = lo + timedelta(days=days)
+    out = []
+
+    def local(dt):
+        return dt.astimezone(tz).replace(tzinfo=None)
+
+    def span(ev):
+        if "DTSTART" not in ev:
+            return None
+        s, allday = _ics_dt(*ev["DTSTART"], tz)
+        if "DTEND" in ev:
+            e = _ics_dt(*ev["DTEND"], tz)[0]
+        elif "DURATION" in ev and _ics_duration(ev["DURATION"][0]):
+            e = s + _ics_duration(ev["DURATION"][0])
+        else:
+            e = s + (timedelta(days=1) if allday else timedelta(0))
+        return s, e, allday
+
+    def add(s, e, allday, title):
+        if allday:  # all-day events keep their dates whatever the time zone
+            s, e = s.replace(tzinfo=None), e.replace(tzinfo=None)
+        else:
+            s, e = local(s), local(e)
+        if s < hi and (e > lo or (e == s and s >= lo)):
+            out.append((s, max(e, s), title, allday))
+
+    for ev in events:
+        if "RECURRENCE-ID" in ev and "UID" in ev:
+            rid, _ = _ics_dt(*ev["RECURRENCE-ID"], tz)
+            overrides[(ev["UID"][0], rid.astimezone(ZoneInfo("UTC")).replace(tzinfo=None))] = ev
+    for ev in events:
+        if "RECURRENCE-ID" in ev:
+            continue
+        sp = span(ev)
+        if not sp:
+            continue
+        s, e, allday = sp
+        title = _ics_unescape(ev.get("SUMMARY", ("Busy", {}))[0]) or "Busy"
+        cancelled = ev.get("STATUS", ("", {}))[0].upper() == "CANCELLED"
+        if "RRULE" not in ev:
+            if not cancelled:
+                add(s, e, allday, title)
+            continue
+        zone = s.tzinfo
+        ex = set()
+        for v, p in ev["EXDATE"]:
+            try:
+                ex.add(_ics_dt(v, p, zone)[0].astimezone(ZoneInfo("UTC")).replace(tzinfo=None))
+            except ValueError:
+                pass
+        dur = e - s
+        # expand in the event's own zone (wall clock), far enough to cover the window in any zone
+        limit = hi + timedelta(days=2)
+        for c in _occurrences(s.replace(tzinfo=None), ev["RRULE"][0], limit):
+            occ = c.replace(tzinfo=zone)
+            key = occ.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+            if key in ex:
+                continue
+            o = overrides.pop((ev.get("UID", ("", {}))[0], key), None)
+            if o is not None:
+                sp2 = span(o)
+                if sp2 and o.get("STATUS", ("", {}))[0].upper() != "CANCELLED":
+                    add(sp2[0], sp2[1], sp2[2], _ics_unescape(o.get("SUMMARY", (title, {}))[0]) or title)
+                continue
+            if not cancelled:
+                add(occ, occ + dur, allday, title)
+    for o in overrides.values():  # moved occurrences whose original time was outside the series' expansion
+        sp = span(o)
+        if sp and o.get("STATUS", ("", {}))[0].upper() != "CANCELLED":
+            add(sp[0], sp[1], sp[2], _ics_unescape(o.get("SUMMARY", ("Busy", {}))[0]) or "Busy")
+    out.sort(key=lambda x: (x[0], -(x[1] - x[0]).total_seconds()))
+    return out
+
+
+def _fit_text(dr, text, font, width):
+    if dr.textlength(text, font=font) <= width:
+        return text
+    while text and dr.textlength(text + "…", font=font) > width:
+        text = text[:-1]
+    return (text.rstrip() + "…") if text else ""
+
+
+def _agenda(img, box, first_day, events, fg, muted, accent, on_light, now=None, failed=False):
+    """Three days side by side, hour by hour, in box (x0, y0, x1, y1), on a soft panel."""
+    x0, y0, x1, y1 = box
+    W, H = x1 - x0, y1 - y0
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    dr = ImageDraw.Draw(layer)
+    fgc, mut, acc = _hex(fg), _hex(muted), _hex(accent)
+    rad = int(W * 0.03)
+    dr.rounded_rectangle(box, radius=rad, fill=(255, 255, 255, 120) if on_light else (0, 0, 0, 92))
+    pad = int(W * 0.045)
+    u = H / 100  # a unit of height
+    head_f = _font("sans", u * 2.9, "SemiBold")
+    sub_f = _font("sans", u * 2.1, "Medium")
+    hour_f = _font("sans", u * 1.75, "Medium")
+    ev_f = _font("sans", u * 2.2, "SemiBold")
+    evt_f = _font("sans", u * 1.85, "Medium")
+    label_w = dr.textlength("12 PM", font=hour_f) + pad * 0.6
+    gx0, gx1 = x0 + pad + label_w, x1 - pad
+    col_w = (gx1 - gx0) / AGENDA_DAYS
+    days = [first_day + timedelta(days=i) for i in range(AGENDA_DAYS)]
+    # headers: Today / Mon 14 ...
+    hy = y0 + pad
+    for i, d in enumerate(days):
+        cx = gx0 + col_w * i + col_w * 0.06
+        name = "Today" if i == 0 else ("Tomorrow" if i == 1 else d.strftime("%A"))
+        dr.text((cx, hy), name, font=head_f, fill=fgc + (255,))
+        dr.text((cx, hy + u * 3.7), d.strftime("%b ") + str(d.day), font=sub_f, fill=mut + (255,))
+    y = hy + u * 7.8
+    # all-day events: a chip per event under its day(s), up to two rows
+    allday = [e for e in events if e[3]]
+    chip_h = u * 3.3
+    rows = 0
+    lanes = []  # per row: list of (col_from, col_to)
+    for s, e, title, _ in allday:
+        c0 = max(0, (s.date() - first_day).days)
+        c1 = min(AGENDA_DAYS - 1, (max(e - timedelta(seconds=1), s).date() - first_day).days)
+        if c1 < c0:
+            continue
+        for r in range(2):
+            if r == len(lanes):
+                lanes.append([])
+            if all(c1 < a or c0 > b for a, b in lanes[r]):
+                lanes[r].append((c0, c1))
+                rows = max(rows, r + 1)
+                cy = y + r * (chip_h + u * 0.6)
+                bx0, bx1 = gx0 + col_w * c0 + col_w * 0.04, gx0 + col_w * (c1 + 1) - col_w * 0.04
+                dr.rounded_rectangle((bx0, cy, bx1, cy + chip_h), radius=chip_h * 0.3, fill=acc + (110,))
+                dr.text((bx0 + u * 0.9, cy + chip_h / 2), _fit_text(dr, title, evt_f, bx1 - bx0 - u * 1.8),
+                        font=evt_f, fill=fgc + (255,), anchor="lm")
+                break
+    if rows:
+        y += rows * (chip_h + u * 0.6) + u * 0.8
+    # hours: 8 AM to 8 PM, stretched to fit the day's events (6 AM to midnight at most)
+    timed = [e for e in events if not e[3]]
+    h0, h1 = 8, 20
+    for s, e, _, _ in timed:
+        for d in days:
+            ds = datetime.combine(d, datetime.min.time())
+            a, b = max(s, ds), min(e, ds + timedelta(days=1))
+            if b > a:
+                h0 = min(h0, max(6, a.hour))
+                h1 = max(h1, min(24, b.hour + (1 if b.minute or b.second else 0)))
+    gy0, gy1 = y + u * 1.0, y1 - pad
+    ph = (gy1 - gy0) / max(1, h1 - h0)  # pixels per hour
+    line = fgc + (34,)
+    for hr in range(h0, h1 + 1):
+        ly = gy0 + (hr - h0) * ph
+        dr.line((gx0, ly, gx1, ly), fill=line, width=max(1, int(u * 0.12)))
+        if hr < h1 or hr == 24:
+            lab = "Noon" if hr == 12 else f"{(hr - 1) % 12 + 1} {'AM' if hr < 12 or hr == 24 else 'PM'}"
+            if hr < h1:
+                dr.text((gx0 - pad * 0.35, ly), lab, font=hour_f, fill=mut + (230,), anchor="rm")
+    for i in range(1, AGENDA_DAYS):
+        lx = gx0 + col_w * i
+        dr.line((lx, gy0, lx, gy1), fill=line, width=max(1, int(u * 0.12)))
+    # timed events, side by side when they overlap
+    for i, d in enumerate(days):
+        ds = datetime.combine(d, datetime.min.time())
+        de = ds + timedelta(days=1)
+        todays = []
+        for s, e, title, _ in timed:
+            a, b = max(s, ds), min(e, de)
+            if b > a or (s == e and ds <= s < de):
+                todays.append([a, max(b, a + timedelta(minutes=20)), title, s])
+        lanes_end, groups, cur, cur_end = [], [], [], None
+        for ev in todays:  # cluster overlapping events, then give each a lane within its cluster
+            if cur and ev[0] >= cur_end:
+                groups.append(cur)
+                cur = []
+            cur.append(ev)
+            cur_end = max(cur_end, ev[1]) if cur_end and len(cur) > 1 else ev[1]
+        if cur:
+            groups.append(cur)
+        for g in groups:
+            lanes_end = []
+            for ev in g:
+                for li, le in enumerate(lanes_end):
+                    if ev[0] >= le:
+                        lanes_end[li] = ev[1]
+                        ev.append(li)
+                        break
+                else:
+                    lanes_end.append(ev[1])
+                    ev.append(len(lanes_end) - 1)
+            n = len(lanes_end)
+            for a, b, title, real_s, lane in g:
+                top_h = (a - ds).total_seconds() / 3600
+                bot_h = (b - ds).total_seconds() / 3600
+                ey0 = gy0 + (max(top_h, h0) - h0) * ph
+                ey1 = gy0 + (min(bot_h, h1) - h0) * ph
+                if ey1 <= gy0 or ey0 >= gy1:
+                    continue
+                cw = (col_w * 0.92) / n
+                ex0 = gx0 + col_w * i + col_w * 0.04 + cw * lane
+                ex1 = ex0 + cw - u * 0.4
+                ey1 = max(ey1, ey0 + u * 3.0)
+                dr.rounded_rectangle((ex0, ey0 + 1, ex1, ey1 - 1), radius=u * 0.6, fill=acc + (95,))
+                dr.rounded_rectangle((ex0, ey0 + 1, ex0 + u * 0.45, ey1 - 1), radius=u * 0.22, fill=acc + (255,))
+                tx, tw = ex0 + u * 1.0, ex1 - ex0 - u * 1.4
+                if tw > u * 2:
+                    dr.text((tx, ey0 + u * 0.5), _fit_text(dr, title, ev_f, tw), font=ev_f, fill=fgc + (255,))
+                    if ey1 - ey0 > u * 5.6:
+                        t = real_s.strftime("%-I:%M %p").replace(":00", "")
+                        dr.text((tx, ey0 + u * 3.2), _fit_text(dr, t, evt_f, tw), font=evt_f, fill=mut + (255,))
+    if failed:
+        msg = "Couldn't load your calendar"
+        dr.text(((gx0 + gx1) / 2, (gy0 + gy1) / 2), msg, font=sub_f, fill=mut + (255,), anchor="mm")
+    elif now is not None and now.date() == first_day and h0 <= now.hour < h1:  # where the day stood
+        ny = gy0 + (now.hour + now.minute / 60 - h0) * ph
+        dr.line((gx0 + col_w * 0.02, ny, gx0 + col_w * 0.98, ny), fill=acc + (255,), width=max(2, int(u * 0.25)))
+        r = u * 0.55
+        dr.ellipse((gx0 + col_w * 0.02 - r, ny - r, gx0 + col_w * 0.02 + r, ny + r), fill=acc + (255,))
+    base = img.convert("RGBA")
+    base.alpha_composite(layer)
+    img.paste(base.convert("RGB"))
+
+
 def build(qs):
     q = {k: v[0] for k, v in qs.items()}
     clear = q.get("bg") == "none"  # a transparent background, e.g. for a Home Assistant dashboard
@@ -2902,6 +3324,24 @@ def build(qs):
         return draw(text, ref, home=True, home_rows=2 if q.get("homerows") == "2" else 3,
                     home_pos=q.get("homepos") if q.get("homepos") in ("middle", "bottom") else "top",
                     **{**opts, "context": ctx}), ttl
+    if q.get("agenda") and size["w"] > size["h"] * 1.2 and q.get("fill") != "1":  # a Mac: their calendar beside it
+        agenda = {"day": today, "events": [], "now": now.replace(tzinfo=None)}
+        try:
+            try:
+                ical = load_settings(q["agenda"]).get("ical")
+            except KeyError:  # no such saved wallpaper: no calendar
+                ical = None
+            if ical:
+                agenda["events"] = agenda_events(fetch_ics(ical), tz, today)
+                ttl = min(ttl, 900)  # new events show within a quarter hour
+            else:
+                agenda = None
+        except Exception as e:  # noqa: BLE001  unreachable or not a calendar: say so, try again soon
+            print("lamp: calendar unavailable:", repr(e))
+            agenda.update(failed=True)
+            ttl = min(ttl, 300)
+        if agenda is not None:
+            opts["agenda"] = agenda
     if q.get("fill") == "1" and size["w"] > size["h"] * 1.2:  # a Mac filled with scripture
         opts.update(fill=True, context=_verse_context(anchor, version, passage, 12) if real else ("", "", "", "", ""))
     elif layout == "context" and real:
@@ -3103,6 +3543,8 @@ SETTINGS = {
     "tint": lambda v: v == "1",  # one steady color for the highlight and the Home Screen verse
     "fill": lambda v: v == "1",  # Mac: fill the desktop with the passage
     "night": lambda v: v == "1",  # switch to the night version in the evening
+    # Mac: an iCal link whose next three days show beside the verse. Kept only here, never put in a picture's link
+    "ical": lambda v: len(v) <= 800 and re.fullmatch(r"(?i)(https?|webcal)://\S+", v) is not None,
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
 LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "fill", "widgets", "top", "period", "season",
@@ -3256,9 +3698,16 @@ def load_settings(wid):
     return settings
 
 
-def links_for(settings, base, date_param=""):
+def links_for(settings, base, date_param="", wid=""):
     """The plain /verse.png links a saved wallpaper stands for (shared, CDN-cached images)."""
     p = [(k, settings[k]) for k in LINK_ORDER if k in settings]
+    try:
+        wide = int(settings.get("w", 0)) > int(settings.get("h", 1)) * 1.2
+    except ValueError:
+        wide = False
+    if settings.get("ical") and wid and wide:  # the calendar is looked up by id, so its link stays private
+        p.append(("agenda", wid))
+        p.append(("ah", f"{zlib.crc32(settings['ical'].encode()) & 0xffff:04x}"))  # a new link, a new picture
     if date_param:
         p.append(("date", date_param))
     lock = f"{base}/verse.png?" + urllib.parse.urlencode(p)
@@ -3288,7 +3737,7 @@ def personal(wid, what, base, size=""):
     if m:
         settings = dict(settings, w=m.group(1), h=m.group(2))
         settings.pop("top", None)  # the Android clock offset is a phone thing
-    links = links_for(settings, base)
+    links = links_for(settings, base, wid=wid)
     if what == "json":
         lock = links["night"] if links["night"] and _is_evening(settings) else links["lock"]
         return {"id": wid, "settings": settings, "lock": lock, "home": links["home"],

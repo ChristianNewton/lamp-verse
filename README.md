@@ -51,6 +51,7 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 | `plan` | | `psalms`, `proverbs`, `promises` or `jesus`: one verse a day from a built-in list instead of YouVersion's pick. `awakeaz`: key verses from each weekend of the [Awake AZ](https://awakeaz.church) series (Jan 3 – Feb 6, 2027) with a *Week 2 · Repentance* line, then back to the verse of the day |
 | `verses` | | your own list, e.g. `John 3:16; Phil 4:13-14` (one a day, looping; unreadable entries are skipped) |
 | `screen` | | `home`: a matching Home Screen wallpaper, the background only, softened. Also at `/home.png` |
+| `agenda`, `ah` | | set by a saved wallpaper (`/w/<id>`) that has an iCal link: on a Mac-shaped image, the next three days of that calendar, hour by hour, beside the verse (which moves left, or right with `place=right`). `agenda` is the saved wallpaper's id; the iCal link itself stays in the saved settings and never appears in a picture's link. `ah` changes when the iCal link does. These pictures are cached 15 minutes, not until midnight |
 | `fill` | | `1`: on a Mac-shaped image (wider than tall) fills the desktop with the passage around today's verse (up to 12 verses each side) in three columns, today's verse lit, in place of the layout. Phone and iPad sizes keep `layout`. The site offers it as the Mac-only **Full page** layout |
 | `homepassage` | | `1`: the Home Screen (`screen=home`) also shows today's verse in its top rows, drawn in the layout's own style over a photo that stays sharp there and softens where the apps begin. With `layout=context`, the verse is large with the scripture around it small and faint. Off by default (just the softened background) |
 | `homerows` | `3` | `2`: the Home Screen verse fits in two rows of apps instead of three |
@@ -217,7 +218,18 @@ iPhone. A Mac uses a Shortcut with one **Run Shell Script** action (the site wri
 in) that downloads the picture under a new name, sets it on every desktop with System Events, and deletes the
 old ones; a **Time of Day** automation runs it each morning (macOS Tahoe or later).
 
+### Calendar beside the verse (Mac)
+
+On a Mac, the site takes a calendar's iCal link (Google Calendar's "Secret address in iCal format", an iCloud
+public calendar, Outlook's published ICS). It's saved with the personal wallpaper (`ical` setting) and the server
+fetches it when drawing (public addresses only, 5 MB at most, repeating events, moved and cancelled occurrences
+handled). The Mac only gets new events when its Shortcut runs, so add a few more Time of Day automations for it.
+
 ### Home Assistant and other dashboards
+
+A plain page at `/link.html` (not linked from the site) builds a fixed picture link at any size with a live
+preview, and starts from any Lamp link pasted into it (`/verse.png?…`, `/today.json?…` or a saved `/w/<id>`):
+`/link.html?from=<link>` opens with one loaded.
 
 - **The picture:** any `/verse.png` link (or `/w/<id>/<W>x<H>`) sized for the card, e.g. `w=1920&h=1080`. Add
   `bg=none` for a transparent background that sits on the dashboard's own. To refresh it each morning use a

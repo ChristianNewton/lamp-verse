@@ -39,7 +39,7 @@ Two deployables: a static page and one Python serverless function.
   `/warm` (daily cron). `fonts/` and `backgrounds/` are bundled via `includeFiles`.
 - **`public/index.html`**: the whole site in one file (inline CSS/JS, no build step). It builds wallpaper
   links with `link()`, autosaves settings to a personal `/w/<id>`, and shows per-device setup steps.
-  `public/history.html` is the past-verses album; `public/shortcut.json` holds the Shortcut's iCloud link and
+  `public/history.html` is the past-verses album; `public/link.html` (unlinked) builds fixed dashboard links from a pasted one; `public/shortcut.json` holds the Shortcut's iCloud link and
   version number (bump both when shipping a new Shortcut, see README).
 
 ### Verse fetching and caching
@@ -53,7 +53,8 @@ by abbreviation against what the key is licensed for (`resolve`, `available_vers
 `SETTINGS` is the whitelist/validator for saved options and `LINK_ORDER` the canonical query order; a new
 URL option must be added to both, plus `link()` in `index.html`. `/w/<id>` redirects to the CDN-cached
 `/verse.png` for those settings; `personal(wid, what, base, size)` overrides `w`/`h` for `/w/<id>/<WxH>` (iPad/Mac).
-Storage is Upstash Redis REST (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`), else `LAMP_STORE_FILE`.
+A saved `ical` link draws a 3-day hour grid beside the verse on Mac sizes (`agenda=<id>`, looked up
+server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis REST (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`), else `LAMP_STORE_FILE`.
 
 ### Render pipeline (`render()`)
 1. Background: plain theme, a photo style (`PHOTOS`), an uploaded photo, or legacy drawn `ART`/`SEASONAL`.

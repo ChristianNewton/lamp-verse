@@ -423,6 +423,16 @@
           </div>
         </div>
 
+        <div class="field" id="ical-field" hidden>
+          <label class="label" for="ical">Your calendar beside the verse <small>(Mac, optional)</small></label>
+          <input type="url" id="ical" maxlength="800" autocomplete="off" spellcheck="false"
+            placeholder="Paste a calendar's iCal link (webcal:// or https://…ics)">
+          <p class="help" style="margin:8px 0 0">The next three days, hour by hour. The link is kept with your saved
+            wallpaper, never in a picture's link. Google Calendar: Settings → your calendar → <b>Secret address in iCal format</b>.
+            iCloud: share the calendar as a Public Calendar and copy its link. Your Mac shows the events from its
+            last run; add a few more Time of Day runs of the Lamp shortcut (like noon and 5 pm) to keep it current.</p>
+        </div>
+
         <div class="field" id="version-field" hidden>
           <span class="label" id="version-label">Translation</span>
           <div class="pills" id="versions" role="group" aria-labelledby="version-label"></div>
@@ -1035,6 +1045,11 @@
     if ($("textsize").value) p.set("textsize", $("textsize").value);
     if (place) p.set("place", place);
     if (opts.fill ?? fill) p.set("fill", "1");
+    // the calendar is looked up by the saved wallpaper's id, so the iCal link itself never goes in a picture's link
+    const ical = $("ical").value.trim();
+    if (ical && wid && !opts.noAgenda && Number(w) > Number(h) * 1.2 && !(opts.fill ?? fill)) {
+      p.set("agenda", wid); p.set("ah", [...ical].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).slice(-4));
+    }
     if ($("widgets-on").checked) p.set("widgets", "1");
     // Android lock screen clocks sit lower and bigger than iPhone's
     else if (isAndroid()) p.set("top", "0.36");
@@ -1129,6 +1144,7 @@
       b.setAttribute("aria-pressed", b.dataset.c ? calOn.includes(b.dataset.c) : !calOn.length));
     document.querySelectorAll("#devices button").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === device()));
     $("place-field").hidden = device() !== "mac";
+    $("ical-field").hidden = device() !== "mac" || !personalOn;
     // the top row: the favourites, plus the chosen style when it isn't one of them
     $("themes").querySelectorAll(".swatch.extra").forEach(b => (b.hidden = b.dataset.theme !== theme));
     document.querySelectorAll("#layouts .extra[aria-pressed=true]").forEach(b => (b.hidden = false));  // keep the chosen one visible
@@ -1203,7 +1219,7 @@
   }
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   let typing;
-  for (const id of ["own", "note"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
+  for (const id of ["own", "note", "ical"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
   for (const c of ["fg", "accent", "bg"]) $(c).oninput = () => { colors[c] = true; update(); };
   $("change-model").onclick = () => { $("more").open = true; $("model").scrollIntoView({ block: "center", behavior: smooth() }); $("model").focus({ preventScroll: true }); };
 
@@ -1270,7 +1286,7 @@
     const g = $("gallery");
     g.style.setProperty("--idea-ratio", `${w} / ${h}`);
     g.dataset.shape = w > h * 1.2 ? "wide" : w > h * 0.8 ? "square" : "tall";
-    for (const [img, opts] of ideaImgs) img.src = link({ ...opts, size });
+    for (const [img, opts] of ideaImgs) img.src = link({ ...opts, size, noAgenda: true });
   }
   function showIdeas() {  // Home Screen ideas only where there is one; Full page only on a Mac
     const mac = device() === "mac";
@@ -1340,7 +1356,9 @@
   }
   $("add-day").onclick = () => { addDayRow(); $("days-rows").querySelector(".day-row:last-child input").focus(); };
   function settingsNow() {
-    const o = Object.fromEntries(new URL(link()).searchParams);
+    const o = Object.fromEntries(new URL(link({ noAgenda: true })).searchParams);
+    const ical = $("ical").value.trim();
+    if (/^(https?|webcal):\/\/\S+$/i.test(ical)) o.ical = ical;
     if (otherDevice()) {
       [o.w, o.h] = phoneSize.split("x");
       if (phoneOs === "android" && !o.widgets) o.top = "0.36";  // as link() does for an Android phone
@@ -1376,6 +1394,7 @@
     const cal = (st.cal || "").split(",");
     document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
     $("note").value = st.note || "";
+    $("ical").value = st.ical || "";
     setDays(st.days);
     let anyColor = false;
     for (const c of ["fg", "accent", "bg"]) { colors[c] = !!st[c]; if (st[c]) { $(c).value = "#" + st[c]; anyColor = true; } }
@@ -1433,7 +1452,7 @@
     const byVisitor = booted;  // not the automatic resize when the page first opens on a phone
     if (byVisitor) offerUpdate(false);
     saveTimer = setTimeout(() => saveNow(false)
-      .then(() => { saveState("Saved"); if (byVisitor) offerUpdate(true); })
+      .then(() => { saveState("Saved"); if (byVisitor) offerUpdate(true); if ($("ical").value.trim() && device() === "mac") update(); })
       .catch(() => { saveState("Couldn't save just now. Your next change will try again", false); if (byVisitor) hideUpdate(); }), 700);
   }
   function forget() { wid = ""; localStorage.removeItem("lampId"); setProgress({}); saveState(""); update(); }
@@ -1441,6 +1460,11 @@
   const ensureLink = () => !personalOn ? Promise.resolve($("url").value)
     : wid ? Promise.resolve(myLink())
     : saveNow(true).then(() => { saveState("Saved"); update(); return myLink(); }).catch(() => $("url").value);
+
+  // the calendar is looked up through a saved wallpaper, so pasting one makes the personal link if there isn't one yet
+  $("ical").onchange = () => {
+    if (!wid && personalOn && /^(https?|webcal):\/\/\S+$/i.test($("ical").value.trim())) ensureLink();
+  };
 
   $("save-btn").onclick = async () => {
     $("save-btn").disabled = true;
