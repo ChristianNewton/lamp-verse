@@ -67,8 +67,7 @@
   .screen { position: relative; width: 100%; height: 100%; border-radius: 12% / 5.6%; overflow: hidden; background: var(--surface); }
   .screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
   /* Home Screen preview: stand-in app icons in the rows below the verse, and a dock */
-  .apps { position: absolute; left: 7%; right: 7%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 9%;
-          row-gap: 4.2%; pointer-events: none; }
+  .apps { position: absolute; inset: 0; pointer-events: none; }
   .apps i, .dock i { aspect-ratio: 1; border-radius: 24%; background: rgba(255, 255, 255, .34);
                      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
   .dock { position: absolute; left: 4%; right: 4%; bottom: 2.4%; padding: 3.2% 4%; border-radius: 30px;
@@ -76,6 +75,11 @@
   .phone.home .clock, .phone.home .date, .phone.home .widgets { display: none; }
   .phone:not(.home) .apps, .phone:not(.home) .dock { display: none; }
   #screens { justify-content: center; margin-top: 14px; }
+  #home-opts { display: grid; gap: 10px; margin-top: 10px; }
+  .tint-chip { display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px;
+               box-shadow: 0 0 0 1px var(--hair); }
+  .apps .row { position: absolute; left: 7%; right: 7%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 9%; }
+  .apps .row.empty { visibility: hidden; }
   #preview-next { opacity: 0; transition: opacity 280ms var(--ease); }
   #preview-next.in { opacity: 1; }
   .clock { position: absolute; top: 12.5%; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, .94);
@@ -384,9 +388,19 @@
           <span class="label" id="layout-label">Layout</span>
           <div class="pills" id="layouts" role="group" aria-labelledby="layout-label"></div>
           <div class="under"><button class="link-btn" id="more-layouts" type="button" aria-expanded="false">More layouts</button></div>
-          <label class="switch-row" id="homepassage-group"><span>Verse on the Home Screen too<small>In the top rows, in this layout's style (In context adds the verses around it). Keep those rows empty: hold an icon, then drag it down</small></span><input type="checkbox" class="switch" id="homepassage-on"></label>
-          <div class="pills" id="homerows" role="group" aria-label="Rows kept empty for the verse" hidden>
-            <button type="button" data-r="3">Top 3 rows</button><button type="button" data-r="2">Top 2 rows</button>
+          <label class="switch-row" id="homepassage-group"><span>Verse on the Home Screen too<small>In this layout's style (In context adds the verses around it), in rows you keep free of apps: hold an icon, then drag it</small></span><input type="checkbox" class="switch" id="homepassage-on"></label>
+          <div id="home-opts" hidden>
+            <div class="pills" id="homepos" role="group" aria-label="Where the verse sits">
+              <button type="button" data-p="top">Top</button><button type="button" data-p="middle">Middle</button><button
+                type="button" data-p="bottom">Bottom</button>
+            </div>
+            <div class="pills" id="homerows" role="group" aria-label="Rows kept empty for the verse">
+              <button type="button" data-r="3">3 rows</button><button type="button" data-r="2">2 rows</button>
+            </div>
+            <label class="switch-row"><span>Match my icon tint<small>One steady color for the verse here and the Lock Screen highlight, to tint your app icons with</small></span><input type="checkbox" class="switch" id="tint-on"></label>
+            <p class="help" id="tint-help" hidden><span class="tint-chip" id="tint-chip"></span> <b id="tint-hex"></b>.
+              To tint your icons: touch and hold the Home Screen, tap <b>Edit → Customize → Tinted</b>, then use the
+              eyedropper on the verse, or set this color.</p>
           </div>
         </div>
 
@@ -824,6 +838,7 @@
   let theme = "dark";
   let screen = "lock";  // which screen the preview shows
   let homeRows = "3";   // rows of apps kept empty for the Home Screen verse
+  let homePos = "top";  // and where: top, middle or bottom
   let fill = false;  // Mac only: the Full page layout (fill=1); the phone keeps `layout`
   let place = "";  // Mac only: "" (Auto: the calmest part of the photo), left, center or right
   let layout = "classic";
@@ -1034,6 +1049,8 @@
     if ($("homepassage-on").checked) {
       p.set("homepassage", "1");
       if (homeRows === "2") p.set("homerows", "2");
+      if (homePos !== "top") p.set("homepos", homePos);
+      if ($("tint-on").checked) p.set("tint", "1");
     }
     const days = daysValue();
     if (days) p.set("days", days);
@@ -1081,17 +1098,20 @@
   function update() {
     const hasHome = device() !== "mac";  // a Mac has only the desktop
     $("homepassage-group").hidden = !hasHome;
-    $("homerows").hidden = !hasHome || !$("homepassage-on").checked;
+    $("home-opts").hidden = !hasHome || !$("homepassage-on").checked;
     document.querySelectorAll("#homerows button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === homeRows));
+    document.querySelectorAll("#homepos button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === homePos));
+    $("tint-help").hidden = !$("tint-on").checked;
+    if ($("tint-on").checked) showTint();
     $("dims-tip").hidden = !$("homepassage-on").checked;
     $("screens").hidden = !hasHome;
     if (!hasHome) screen = "lock";
     document.querySelectorAll("#screens button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === screen));
     $("phone").classList.toggle("home", screen === "home");
-    // stand-in apps start below the rows kept empty (all rows when there's no verse)
-    const rows = !$("homepassage-on").checked ? 6 : homeRows === "2" ? 4 : 3;
-    $("apps").innerHTML = "<i></i>".repeat(rows * 4);
-    $("apps").style.top = ({ 6: "9.6%", 4: "33%", 3: "44.6%" })[rows];
+    // stand-in apps: six rows like an iPhone, minus the ones kept empty for the verse
+    const k = +homeRows, first = !$("homepassage-on").checked ? 9 : { top: 0, middle: (6 - k) >> 1, bottom: 6 - k }[homePos];
+    $("apps").innerHTML = [0, 1, 2, 3, 4, 5].map(r =>
+      `<div class="row${r >= first && r < first + k ? " empty" : ""}" style="top:${(9.8 + r * 11.6).toFixed(1)}%">${"<i></i>".repeat(4)}</div>`).join("");
     document.querySelectorAll(".swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.theme === theme));
     const mac = device() === "mac";
     document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed",
@@ -1162,6 +1182,20 @@
   for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
   document.querySelectorAll("#screens button").forEach(b => (b.onclick = () => { screen = b.dataset.s; update(); }));
   document.querySelectorAll("#homerows button").forEach(b => (b.onclick = () => { homeRows = b.dataset.r; update(); }));
+  document.querySelectorAll("#homepos button").forEach(b => (b.onclick = () => { homePos = b.dataset.p; update(); }));
+  $("tint-on").onchange = update;
+  // the steady tint color for this look, from /today.json (cached by the CDN until midnight)
+  var tintFor = "";  // var: update() can run before this line
+  function showTint() {
+    const q = link().split("?")[1];
+    if (q === tintFor) return;
+    tintFor = q;
+    fetch("/today.json?" + q).then(r => r.json()).then(d => {
+      if (tintFor !== q || !d.tint) return;
+      $("tint-chip").style.background = d.tint;
+      $("tint-hex").textContent = d.tint.toUpperCase();
+    }).catch(() => {});
+  }
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   let typing;
   for (const id of ["own", "note"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
@@ -1310,6 +1344,8 @@
     $("week-on").checked = st.period === "week";
     $("homepassage-on").checked = st.homepassage === "1";
     homeRows = st.homerows === "2" ? "2" : "3";
+    homePos = ["middle", "bottom"].includes(st.homepos) ? st.homepos : "top";
+    $("tint-on").checked = st.tint === "1";
     $("season-on").checked = st.season === "1";
     if (st.verses) { $("source").value = "own"; $("own").value = st.verses; }
     else $("source").value = [...$("source").options].some(o => o.value === st.plan) ? st.plan : "";
