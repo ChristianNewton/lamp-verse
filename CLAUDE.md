@@ -53,7 +53,7 @@ by abbreviation against what the key is licensed for (`resolve`, `available_vers
 `SETTINGS` is the whitelist/validator for saved options and `LINK_ORDER` the canonical query order; a new
 URL option must be added to both, plus `link()` in `index.html`. `/w/<id>` redirects to the CDN-cached
 `/verse.png` for those settings; `personal(wid, what, base, size)` overrides `w`/`h` for `/w/<id>/<WxH>` (iPad/Mac).
-A saved `ical` link draws a 3-day hour grid beside the verse on Mac sizes (`agenda=<id>`, looked up
+Saved `ical` links (up to 4, a color each via `_cal_colors`) draw a 3-day hour grid beside the verse on Mac sizes, and today's list in the band on phones with `calphone` (`agenda=<id>`, looked up
 server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis REST (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`), else `LAMP_STORE_FILE`.
 
 ### Render pipeline (`render()`)

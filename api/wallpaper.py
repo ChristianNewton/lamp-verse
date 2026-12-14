@@ -1816,7 +1816,9 @@ def _draw_ops(masks, ops, oy):
     """Draw layout ops into per-color coverage masks, shifted down by oy."""
     w, h = masks["main"].size
     for op in ops:
-        m = masks[op["fill"]]
+        m = masks.get(op["fill"])
+        if m is None:  # a fill in its own color, like "c:#7fb3ff" (one per calendar)
+            m = masks[op["fill"]] = Image.new("L", next(iter(masks.values())).size, 0)
         d = ImageDraw.Draw(m)
         k = op["k"]
         if k == "text":
@@ -1978,8 +1980,19 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     margin = int(w * 0.11)
     dr = ImageDraw.Draw(img)
     band_left = w * 0.10 if layout in LEFT_LAYOUTS else None  # match the verse's left edge
-    band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series, band_left, lastweek)
-                    if (extras or note or period_week or series or lastweek) else ([], 0))
+    today_events = None
+    if agenda is not None and full_w <= h * 1.2 and not home and not agenda.get("failed"):  # a phone or iPad: today's list
+        cols = _cal_colors(len(agenda.get("names", [])) or 1, accent[0], on_light)
+        dd = agenda["day"]
+        today_events = []
+        for s_, e_, title, allday, ci in agenda["events"]:
+            if allday:
+                if s_.date() <= dd < max(e_, s_ + timedelta(days=1)).date():
+                    today_events.append(("All day", title, cols[ci % len(cols)]))
+            elif s_.date() == dd:
+                today_events.append((s_.strftime("%-I:%M %p").replace(":00", ""), title, cols[ci % len(cols)]))
+    band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series, band_left, lastweek, today_events)
+                    if (extras or note or period_week or series or lastweek or today_events is not None) else ([], 0))
     # The calendar ends well above the bottom: iOS shows notifications (and "No Older Notifications")
     # in the lower quarter of the Lock Screen, above the flashlight and camera buttons.
     band_y = int(h * min(bottom, band_bottom)) - band_h
@@ -2018,6 +2031,9 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     img.paste(Image.new("RGB", (w, h), muted), (0, 0), masks["sub"])
     if masks["accent"].getbbox():
         img.paste(_hgradient(w, h, *accent), (0, 0), masks["accent"])
+    for k, m in masks.items():  # things in their own colors (a calendar's dots)
+        if k.startswith("c:"):
+            img.paste(Image.new("RGB", (w, h), k[2:]), (0, 0), m)
     if agenda is not None and w > h * 1.2:  # the Mac calendar, on the side away from the verse
         col = _ink(masks) or (dx, 0, dx + w, h)
         gap, edge = int(w * 0.045), int(w * 0.06)
@@ -2027,7 +2043,8 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
             box = (max(col[2], dx + int(h * 0.62) if layout != "context" else col[2]) + gap, int(h * 0.14),
                    w - edge, int(h * 0.80))
         if box[2] - box[0] > w * 0.22:
-            _agenda(img, box, agenda["day"], agenda["events"], fg_c, muted, accent[0], on_light,
+            _agenda(img, box, agenda["day"], agenda["events"], fg_c, muted,
+                    _cal_colors(len(agenda.get("names", [])) or 1, accent[0], on_light), on_light,
                     agenda.get("failed", False), shadow=theme in arts and not on_light)
 
     return _encode(img, theme in arts)
@@ -2233,7 +2250,7 @@ CAL_OPTIONS = ("month", "weekcal", "dots", "season", "countdown", "reading", "we
 LEFT_LAYOUTS = ("quiet", "editorial", "context")  # left-aligned layouts: the calendar lines up under them
 
 
-def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek=None):
+def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek=None, today_events=None):
     """Ops for the calendar band under the verse (absolute positions measured from its top), and its
     height. Each extra is small and quiet so the verse stays the main thing. The band spans the verse's
     measure (w*0.10 to w*0.90): a month calendar alone fills that width; with other extras it takes the
@@ -2409,6 +2426,34 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek
                             "x": lx if lx is not None else (None if mid == w / 2 else mid - _tw(dr, line, lf) / 2), "a": 210})
                 y += int(cs * 1.6)
             y -= int(cs * 0.45)
+        if "agenda" in keys and today_events is not None:  # today's calendar: a dot in its color, the time, the title
+            if y:
+                y += int(cs * 1.5)
+            ef = _font("sans", int(cs * 1.2), "Medium")
+            tf = _font("sans", int(cs * 1.05), "SemiBold")
+            shown = today_events[:4]
+            if not shown:
+                caption("Nothing on your calendar today")
+            else:
+                caption("Today")
+                y += int(cs * 1.0)
+                tcol = max(_tw(dr, t, tf) for t, _, _ in shown) + cs * 0.9
+                r = cs * 0.28
+                lw = min(width, u * 0.74)
+                rows = []
+                for t, title, col in shown:
+                    rows.append((t, _fit_text(dr, title, ef, lw - tcol - r * 4), col))
+                bw = max(r * 4 + tcol + _tw(dr, tt, ef) for _, tt, _ in rows)
+                bx = lx if lx is not None else mid - bw / 2
+                for t, tt, col in rows:
+                    ops.append({"k": "dot", "cx": bx + r, "cy": y + cs * 0.62, "r": r, "fill": "c:" + col})
+                    ops.append({"k": "text", "y": y, "s": t, "font": tf, "fill": "sub", "tr": 0, "x": bx + r * 4})
+                    ops.append({"k": "text", "y": y - cs * 0.08, "s": tt, "font": ef, "fill": "main", "tr": 0, "x": bx + r * 4 + tcol})
+                    y += int(cs * 1.9)
+                y -= int(cs * 0.6)
+                if len(today_events) > 4:
+                    y += int(cs * 0.4)
+                    caption(f"+{len(today_events) - 4} more")
         if "note" in keys and note:
             if y:
                 y += int(cs * 1.5)
@@ -2424,6 +2469,8 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek
         keys.insert(2, "week")
     if lastweek:
         keys.append("lastweek")
+    if today_events is not None:
+        keys.append("agenda")
     if note:
         keys.append("note")
     width = x_r - x_l
@@ -3072,14 +3119,26 @@ def _fit_text(dr, text, font, width):
     return (text.rstrip() + "…") if text else ""
 
 
-def _agenda(img, box, first_day, events, fg, muted, accent, on_light, failed=False, shadow=False):
+def _cal_colors(n, accent, on_light):
+    """A color per calendar: the first is the wallpaper's highlight, the rest are distinct hues that read on
+    this background (lighter on dark pictures, deeper on light ones), skipping any too close to the first."""
+    pool = (["#2f6fb8", "#b8641c", "#7a4fb5", "#2c8a68", "#b5475b"] if on_light
+            else ["#8fc3ff", "#f5b06b", "#c9a3f5", "#7fd6b5", "#f28b9b"])
+    h0 = colorsys.rgb_to_hsv(*[c / 255 for c in _hex(accent)])[0]
+    far = [c for c in pool if min(abs(colorsys.rgb_to_hsv(*[x / 255 for x in _hex(c)])[0] - h0),
+                                  1 - abs(colorsys.rgb_to_hsv(*[x / 255 for x in _hex(c)])[0] - h0)) > 0.07]
+    return [accent] + far[:max(0, n - 1)]
+
+
+def _agenda(img, box, first_day, events, fg, muted, colors, on_light, failed=False, shadow=False):
     """Three days side by side, hour by hour, in box (x0, y0, x1, y1), set straight on the picture like the
     verse (no panel). No "now" marker: it's a still picture, right only at the moment it was drawn."""
     x0, y0, x1, y1 = box
     W, H = x1 - x0, y1 - y0
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     dr = ImageDraw.Draw(layer)
-    fgc, mut, acc = _hex(fg), _hex(muted), _hex(accent)
+    fgc, mut = _hex(fg), _hex(muted)
+    pal = [_hex(c) for c in colors]
     pad = int(W * 0.02)
     u = H / 100  # a unit of height
     head_f = _font("sans", u * 2.9, "SemiBold")
@@ -3104,7 +3163,8 @@ def _agenda(img, box, first_day, events, fg, muted, accent, on_light, failed=Fal
     chip_h = u * 3.3
     rows = 0
     lanes = []  # per row: list of (col_from, col_to)
-    for s, e, title, _ in allday:
+    for s, e, title, _, ci in allday:
+        acc = pal[ci % len(pal)]
         c0 = max(0, (s.date() - first_day).days)
         c1 = min(AGENDA_DAYS - 1, (max(e - timedelta(seconds=1), s).date() - first_day).days)
         if c1 < c0:
@@ -3126,7 +3186,7 @@ def _agenda(img, box, first_day, events, fg, muted, accent, on_light, failed=Fal
     # hours: 8 AM to 8 PM, stretched to fit the day's events (6 AM to midnight at most)
     timed = [e for e in events if not e[3]]
     h0, h1 = 8, 20
-    for s, e, _, _ in timed:
+    for s, e, *_ in timed:
         for d in days:
             ds = datetime.combine(d, datetime.min.time())
             a, b = max(s, ds), min(e, ds + timedelta(days=1))
@@ -3152,10 +3212,10 @@ def _agenda(img, box, first_day, events, fg, muted, accent, on_light, failed=Fal
         de = ds + timedelta(days=1)
         todays = []
         shortest = timedelta(hours=max(1 / 3, u * 3.0 / ph))  # the smallest block drawn: lanes must allow for it
-        for s, e, title, _ in timed:
+        for s, e, title, _, ci in timed:
             a, b = max(s, ds), min(e, de)
             if b > a or (s == e and ds <= s < de):
-                todays.append([a, max(b, a + shortest), title, s])
+                todays.append([a, max(b, a + shortest), title, s, ci])
         lanes_end, groups, cur, cur_end = [], [], [], None
         for ev in todays:  # cluster overlapping events, then give each a lane within its cluster
             if cur and ev[0] >= cur_end:
@@ -3177,7 +3237,8 @@ def _agenda(img, box, first_day, events, fg, muted, accent, on_light, failed=Fal
                     lanes_end.append(ev[1])
                     ev.append(len(lanes_end) - 1)
             n = len(lanes_end)
-            for a, b, title, real_s, lane in g:
+            for a, b, title, real_s, ci, lane in g:
+                acc = pal[ci % len(pal)]
                 top_h = (a - ds).total_seconds() / 3600
                 bot_h = (b - ds).total_seconds() / 3600
                 ey0 = gy0 + (max(top_h, h0) - h0) * ph
@@ -3322,7 +3383,7 @@ def build(qs):
         return draw(text, ref, home=True, home_rows=2 if q.get("homerows") == "2" else 3,
                     home_pos=q.get("homepos") if q.get("homepos") in ("middle", "bottom") else "top",
                     **{**opts, "context": ctx}), ttl
-    if q.get("agenda") and size["w"] > size["h"] * 1.2 and q.get("fill") != "1":  # a Mac: their calendar beside it
+    if q.get("agenda") and q.get("fill") != "1":  # their calendar: beside the verse on a Mac, today's list on a phone
         agenda = {"day": today, "events": []}
         try:
             try:
@@ -3330,8 +3391,19 @@ def build(qs):
             except KeyError:  # no such saved wallpaper: no calendar
                 ical = None
             if ical:
-                agenda["events"] = agenda_events(fetch_ics(ical), tz, today)
-                ttl = min(ttl, 900)  # new events show within a quarter hour
+                links = ical.split()[:4]
+                agenda["names"] = links
+                ok = 0
+                for i, url in enumerate(links):  # each calendar in its own color; one that fails is left out
+                    try:
+                        agenda["events"] += [ev + (i,) for ev in agenda_events(fetch_ics(url), tz, today)]
+                        ok += 1
+                    except Exception as e:  # noqa: BLE001
+                        print(f"lamp: calendar {i + 1} unavailable:", repr(e))
+                if not ok:
+                    raise ValueError("no calendar could be loaded")
+                agenda["events"].sort(key=lambda x: (x[0], -(x[1] - x[0]).total_seconds()))
+                ttl = min(ttl, 900 if ok == len(links) else 300)  # new events show within a quarter hour
             else:
                 agenda = None
         except Exception as e:  # noqa: BLE001  unreachable or not a calendar: say so, try again soon
@@ -3542,7 +3614,10 @@ SETTINGS = {
     "fill": lambda v: v == "1",  # Mac: fill the desktop with the passage
     "night": lambda v: v == "1",  # switch to the night version in the evening
     # Mac: an iCal link whose next three days show beside the verse. Kept only here, never put in a picture's link
-    "ical": lambda v: len(v) <= 800 and re.fullmatch(r"(?i)(https?|webcal)://\S+", v) is not None,
+    # up to four, one per line, each in its own color
+    "ical": lambda v: len(v) <= 2400 and 0 < len(v.split()) <= 4
+            and all(re.fullmatch(r"(?i)(https?|webcal)://\S{1,800}", x) for x in v.split()),
+    "calphone": lambda v: v == "1",  # today's events under the verse on a phone or iPad too
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
 LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "fill", "widgets", "top", "period", "season",
@@ -3703,7 +3778,7 @@ def links_for(settings, base, date_param="", wid=""):
         wide = int(settings.get("w", 0)) > int(settings.get("h", 1)) * 1.2
     except ValueError:
         wide = False
-    if settings.get("ical") and wid and wide:  # the calendar is looked up by id, so its link stays private
+    if settings.get("ical") and wid and (wide or settings.get("calphone") == "1"):  # looked up by id: its link stays private
         p.append(("agenda", wid))
         p.append(("ah", f"{zlib.crc32(settings['ical'].encode()) & 0xffff:04x}"))  # a new link, a new picture
     if date_param:

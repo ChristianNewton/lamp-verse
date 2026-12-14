@@ -204,7 +204,9 @@
   select { appearance: none; -webkit-appearance: none; padding-right: 40px;
            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23A7A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
            background-repeat: no-repeat; background-position: right 12px center; }
-  input::placeholder { color: var(--faint); }
+  #ical { width: 100%; min-height: 72px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--edge); resize: vertical;
+          background: var(--raised); color: var(--ink); font: 14px/1.5 var(--mono); word-break: break-all; }
+  input::placeholder, #ical::placeholder { color: var(--faint); font-family: var(--sans); }
   input[type=date] { min-height: 48px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--edge); background: var(--raised); color: var(--ink); font: 16px var(--sans); }
   .day-row { display: grid; grid-template-columns: 1fr 48px; gap: 8px; margin-bottom: 14px; }
   .day-row input[type=date], .day-row .day-ref { grid-column: 1 / 2; }
@@ -424,13 +426,14 @@
         </div>
 
         <div class="field" id="ical-field" hidden>
-          <label class="label" for="ical">Your calendar beside the verse <small>(Mac, optional)</small></label>
-          <input type="url" id="ical" maxlength="800" autocomplete="off" spellcheck="false"
-            placeholder="Paste a calendar's iCal link (webcal:// or https://…ics)">
-          <p class="help" style="margin:8px 0 0">The next three days, hour by hour. The link is kept with your saved
-            wallpaper, never in a picture's link. Google Calendar: Settings → your calendar → <b>Secret address in iCal format</b>.
-            iCloud: share the calendar as a Public Calendar and copy its link. Your Mac shows the events from its
-            last run; add a few more Time of Day runs of the Lamp shortcut (like noon and 5 pm) to keep it current.</p>
+          <label class="label" for="ical">Your calendars <small>(optional)</small></label>
+          <textarea id="ical" rows="2" maxlength="2400" autocomplete="off" spellcheck="false"
+            placeholder="Paste a calendar's iCal link (webcal:// or https://…ics). Up to four, one per line"></textarea>
+          <label class="switch-row" id="calphone-row" style="margin-top:8px"><span>Today's events under the verse<small>On this phone or iPad too</small></span>
+            <input type="checkbox" class="switch" id="calphone-on"></label>
+          <p class="help" style="margin:8px 0 0"><span id="ical-where"></span> Each calendar gets its own color. The links are
+            kept with your saved wallpaper, never in a picture's link. Google Calendar: Settings → your calendar →
+            <b>Secret address in iCal format</b>. iCloud: share the calendar as a Public Calendar and copy its link.</p>
         </div>
 
         <div class="field" id="version-field" hidden>
@@ -1047,7 +1050,8 @@
     if (opts.fill ?? fill) p.set("fill", "1");
     // the calendar is looked up by the saved wallpaper's id, so the iCal link itself never goes in a picture's link
     const ical = $("ical").value.trim();
-    if (ical && wid && !opts.noAgenda && Number(w) > Number(h) * 1.2 && !(opts.fill ?? fill)) {
+    const wideOne = Number(w) > Number(h) * 1.2;
+    if (ical && wid && !opts.noAgenda && (wideOne ? !(opts.fill ?? fill) : $("calphone-on").checked) && opts.screen !== "home") {
       p.set("agenda", wid); p.set("ah", [...ical].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).slice(-4));
     }
     if ($("widgets-on").checked) p.set("widgets", "1");
@@ -1144,7 +1148,11 @@
       b.setAttribute("aria-pressed", b.dataset.c ? calOn.includes(b.dataset.c) : !calOn.length));
     document.querySelectorAll("#devices button").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === device()));
     $("place-field").hidden = device() !== "mac";
-    $("ical-field").hidden = device() !== "mac" || !personalOn;
+    $("ical-field").hidden = !personalOn;
+    $("calphone-row").hidden = device() === "mac";
+    $("ical-where").textContent = device() === "mac"
+      ? "On your Mac: the next three days, hour by hour, beside the verse. It shows events from the last run, so add a few more Time of Day runs of the Lamp shortcut (like noon and 5 pm)."
+      : "On your Mac: the next three days beside the verse. Here: today's events, with the switch above.";
     // the top row: the favourites, plus the chosen style when it isn't one of them
     $("themes").querySelectorAll(".swatch.extra").forEach(b => (b.hidden = b.dataset.theme !== theme));
     document.querySelectorAll("#layouts .extra[aria-pressed=true]").forEach(b => (b.hidden = false));  // keep the chosen one visible
@@ -1357,8 +1365,9 @@
   $("add-day").onclick = () => { addDayRow(); $("days-rows").querySelector(".day-row:last-child input").focus(); };
   function settingsNow() {
     const o = Object.fromEntries(new URL(link({ noAgenda: true })).searchParams);
-    const ical = $("ical").value.trim();
-    if (/^(https?|webcal):\/\/\S+$/i.test(ical)) o.ical = ical;
+    const ical = $("ical").value.split(/\s+/).filter(x => /^(https?|webcal):\/\/\S+$/i.test(x)).slice(0, 4).join(" ");
+    if (ical) o.ical = ical;
+    if (ical && $("calphone-on").checked) o.calphone = "1";
     if (otherDevice()) {
       [o.w, o.h] = phoneSize.split("x");
       if (phoneOs === "android" && !o.widgets) o.top = "0.36";  // as link() does for an Android phone
@@ -1394,7 +1403,8 @@
     const cal = (st.cal || "").split(",");
     document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
     $("note").value = st.note || "";
-    $("ical").value = st.ical || "";
+    $("ical").value = (st.ical || "").split(/\s+/).join("\n");
+    $("calphone-on").checked = st.calphone === "1";
     setDays(st.days);
     let anyColor = false;
     for (const c of ["fg", "accent", "bg"]) { colors[c] = !!st[c]; if (st[c]) { $(c).value = "#" + st[c]; anyColor = true; } }
@@ -1452,7 +1462,7 @@
     const byVisitor = booted;  // not the automatic resize when the page first opens on a phone
     if (byVisitor) offerUpdate(false);
     saveTimer = setTimeout(() => saveNow(false)
-      .then(() => { saveState("Saved"); if (byVisitor) offerUpdate(true); if ($("ical").value.trim() && device() === "mac") update(); })
+      .then(() => { saveState("Saved"); if (byVisitor) offerUpdate(true); if ($("ical").value.trim()) update(); })
       .catch(() => { saveState("Couldn't save just now. Your next change will try again", false); if (byVisitor) hideUpdate(); }), 700);
   }
   function forget() { wid = ""; localStorage.removeItem("lampId"); setProgress({}); saveState(""); update(); }
@@ -1463,8 +1473,9 @@
 
   // the calendar is looked up through a saved wallpaper, so pasting one makes the personal link if there isn't one yet
   $("ical").onchange = () => {
-    if (!wid && personalOn && /^(https?|webcal):\/\/\S+$/i.test($("ical").value.trim())) ensureLink();
+    if (!wid && personalOn && /^(https?|webcal):\/\//i.test($("ical").value.trim())) ensureLink();
   };
+  $("calphone-on").onchange = () => update();
 
   $("save-btn").onclick = async () => {
     $("save-btn").disabled = true;
