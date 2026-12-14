@@ -1743,8 +1743,9 @@ def _lay_page(dr, text, ref, w, box):
 
 
 def _lay_margin(dr, text, ref, w, box):
-    """A study Bible: the verse set left, its key word underlined by hand, and the same word written
-    in the margin in brush script with a small arrow back to it."""
+    """A study Bible: the verse set left, its key word underlined by hand, and a handwritten note in the
+    margin with a small arrow to that line: the visitor's own note, or today's date the way people date
+    verses in their Bibles."""
     H, left, width = box[3] - box[1], w * 0.08, w * 0.62
     rs = max(14, int(w * 0.024))
     key = _keyword(text) or ""
@@ -1781,10 +1782,18 @@ def _lay_margin(dr, text, ref, w, box):
         ops.append({"k": "poly", "pts": pts, "width": sw, "fill": "accent"})
         # the note: brush script in the right margin, tilted up, sized to the margin
         mx0, mx1 = w * 0.72, w * 0.94
-        bf0 = _font("brush", 100)
-        ns = int(100 * (mx1 - mx0) / max(1, _tw(dr, key, bf0)) * 0.93)
-        ns = max(int(w * 0.04), min(int(w * 0.085), ns))
-        tile = _rotate(_text_tile(key, _font("brush", ns)), 8)
+        note = getattr(_font_swap, "margin_note", "") or key
+        for ns in range(int(w * 0.075), int(w * 0.03), -2):  # as large as fits, up to three lines
+            bf = _font("brush", ns)
+            nl = _wrap_t(dr, note, bf, (mx1 - mx0) * 0.95)
+            if len(nl) <= (1 if len(note) <= 8 else 3) and all(_tw(dr, x, bf) <= mx1 - mx0 for x in nl):  # a date stays on one line
+                break
+        parts = [t.crop(t.getbbox() or (0, 0, 1, 1)) for t in (_text_tile(x, bf) for x in nl)]
+        step = int(ns * 1.05)
+        tile = Image.new("L", (max(t.width for t in parts), step * (len(parts) - 1) + parts[-1].height), 0)
+        for k, t in enumerate(parts):
+            tile.paste(t, ((tile.width - t.width) // 2, k * step))
+        tile = _rotate(tile, 8)
         if tile.width > mx1 - mx0:
             tile = tile.resize((int(mx1 - mx0), max(1, int(tile.height * (mx1 - mx0) / tile.width))), Image.LANCZOS)
         ay0 = i * lh + s * 0.62  # level with the middle of the underlined word's line
@@ -1815,96 +1824,11 @@ def _lay_margin(dr, text, ref, w, box):
     return ops, max(block, ry + rs), s
 
 
-def _lay_card(dr, text, ref, w, box):
-    """A lined index card resting on the background, slightly tilted, with the key phrase in yellow
-    highlighter and the reference handwritten in blue ink. Colors are the card's own, not the theme's."""
-    H = box[3] - box[1]
-    cw = min(int(w * 0.82), int(H * 1.12))  # a short box (iPad with a calendar) gets a smaller card, not a flat strip
-    padl, padr = int(cw * 0.15), int(cw * 0.07)
-    avail = cw - padl - padr
-    _, phrase, _ = _emphasis(text)
-    pl = [_bare(x) for x in phrase.split()] if phrase and len(phrase) < len(text.strip()) - 1 else []
-    ink = (0x2A, 0x2A, 0x33, 255)
-    sh = int(cw * 0.12)
-    for s in range(int(w * 0.060), 15, -1):
-        f = _font("verse", s, "Regular")
-        lines = _wrap_t(dr, text, f, avail)
-        lh = int(s * 1.55)
-        ch = max(min(int(cw * 0.58), int(H * 0.96) - 2 * sh), int(lh * (len(lines) + 2.6) + s * 0.8))
-        if ch + 2 * sh <= H * 0.96:
-            break
-    asc = f.getmetrics()[0]
-    rf = _font("brush", int(s * 0.95))
-    S = 2  # draw at 2x so rules and edges stay crisp after the tilt
-    card = Image.new("RGB", (cw * S, ch * S), "#F6F1E4")
-    cd = ImageDraw.Draw(card)
-    lw = max(1, round(w / 800)) * S
-    red_y = int(lh * 1.15)
-    for k in range(0, 40):
-        ry = red_y + (k + 1) * lh
-        if ry > ch - lh * 0.3:
-            break
-        cd.line([(0, ry * S), (cw * S, ry * S)], fill="#9DB4D6", width=lw)
-    cd.line([(0, red_y * S), (cw * S, red_y * S)], fill="#D9686B", width=lw)
-    cd.line([(int(padl * 0.62) * S, 0), (int(padl * 0.62) * S, ch * S)], fill="#E39A9C", width=lw)
-    # highlighter, multiplied over the paper so the rules and ink show through
-    hi = Image.new("RGB", card.size, "#FFFFFF")
-    hd = ImageDraw.Draw(hi)
-    words_hot, idx = [], 0
-    allw = text.split()
-    hot = [False] * len(allw)
-    if pl:
-        for i in range(len(allw) - len(pl) + 1):
-            if [_bare(x) for x in allw[i:i + len(pl)]] == pl:
-                hot[i:i + len(pl)] = [True] * len(pl)
-                break
-    sp = dr.textlength(" ", font=f)
-    for li, line in enumerate(lines):
-        base = red_y + (li + 1) * lh - 3
-        x = padl
-        run = None
-        for wd in line.split():
-            ww = dr.textlength(wd, font=f)
-            if hot[idx]:
-                run = [run[0] if run else x, x + ww]
-            idx += 1
-            x += ww + sp
-        if run:
-            hd.rounded_rectangle([(run[0] - s * 0.1) * S, (base - s * 0.92) * S, (run[1] + s * 0.1) * S, (base + s * 0.2) * S],
-                                 radius=int(s * 0.12 * S), fill="#F7E27A")
-    card = ImageChops.multiply(card, hi)
-    cd = ImageDraw.Draw(card)
-    fS = _font("verse", s * S, "Regular")
-    for li, line in enumerate(lines):
-        base = red_y + (li + 1) * lh - 3
-        cd.text((padl * S, base * S), line, font=fS, fill=ink, anchor="ls")
-    rfS = _font("brush", int(s * 0.95) * S)
-    rb = red_y + (len(lines) + 2) * lh - 3
-    cd.text(((cw - int(cw * 0.06)) * S, min(rb, ch - int(lh * 0.35)) * S), ref, font=rfS, fill="#2C4A8A", anchor="rs")
-    card = card.resize((cw, ch), Image.LANCZOS)
-    rgba = card.convert("RGBA")
-    r = int(cw * 0.008)
-    corner = Image.new("L", (cw * 4, ch * 4), 0)
-    ImageDraw.Draw(corner).rounded_rectangle([0, 0, cw * 4 - 1, ch * 4 - 1], radius=r * 4, fill=255)
-    rgba.putalpha(corner.resize((cw, ch), Image.LANCZOS))
-    canvas = Image.new("RGBA", (cw + 2 * sh, ch + 2 * sh), (0, 0, 0, 0))
-    shadow = Image.new("L", canvas.size, 0)
-    ImageDraw.Draw(shadow).rounded_rectangle([sh, sh + int(cw * 0.022), sh + cw, sh + ch + int(cw * 0.022)],
-                                             radius=r, fill=95)
-    canvas.putalpha(shadow.filter(ImageFilter.GaussianBlur(cw * 0.022)))
-    canvas.alpha_composite(rgba, (sh, sh))
-    canvas = canvas.rotate(2.5, expand=True, resample=Image.BICUBIC)
-    bb = canvas.getchannel("A").point(lambda v: 255 if v > 3 else 0).getbbox()
-    canvas = canvas.crop(bb)
-    ops = [{"k": "image", "img": canvas, "x": (w - canvas.width) / 2, "y": 0, "fill": "shape"}]
-    return ops, canvas.height, s
-
-
 LAYOUTS = {"classic": _lay_classic, "framed": _lay_framed, "bold": _lay_bold, "elegant": _lay_elegant,
            "statement": _lay_statement, "sideways": _lay_sideways, "lettered": _lay_lettered,
            "orbit": _lay_orbit, "keyword": _lay_keyword, "quiet": _lay_quiet, "editorial": _lay_editorial,
            "collage": _lay_collage, "context": _lay_context,
-           "page": _lay_page, "margin": _lay_margin, "card": _lay_card}
+           "page": _lay_page, "margin": _lay_margin}
 
 
 def _hgradient(w, h, c1, c2):
@@ -2069,6 +1993,9 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     margin = int(w * 0.11)
     dr = ImageDraw.Draw(img)
     band_left = w * 0.10 if layout in LEFT_LAYOUTS else None  # match the verse's left edge
+    if layout == "margin":  # Margin note writes the visitor's note (or today's date) in the margin instead
+        d_ = day or date.today()
+        _font_swap.margin_note, note = note or f"{d_:%b} {d_.day}", ""
     band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series, band_left)
                     if (extras or note or period_week or series) else ([], 0))
     # The calendar ends well above the bottom: iOS shows notifications (and "No Older Notifications")
@@ -2084,11 +2011,12 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     finally:
         _font_swap.map = {}
         _font_swap.context = None
+        _font_swap.margin_note = ""
     oy = box[1] + max(0, (box[3] - box[1] - block_h) // 2)
 
     masks = {k: Image.new("L", (w, h), 0) for k in ("main", "sub", "accent", "shape")}  # shape: pictures, measured not painted
     _draw_ops(masks, ops, oy)
-    if textsize in ("small", "large") and layout != "card":  # scale the drawn verse about its center
+    if textsize in ("small", "large"):  # scale the drawn verse about its center
         size = int(size * _scale_text(masks, w, box, 0.84 if textsize == "small" else 1.2))
     dy = _place_band(masks, band, w, h, int(h * top), band_y, layout) if band else 0
     if dx:  # move the column into the middle of the wide picture
@@ -2101,7 +2029,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         union = ImageChops.lighter(ImageChops.lighter(masks["main"], masks["sub"]), masks["accent"])
         halo = union.filter(ImageFilter.GaussianBlur(max(size, 20) * 0.28)).point(lambda v: int(v * 0.42))
         img.paste(Image.new("RGB", (w, h), "#000000"), (0, 0), halo)
-    for op in ops:  # pictures (the index card) go on the background, under the text masks
+    for op in ops:  # picture ops go on the background, under the text masks
         if op["k"] == "image":
             im = op["img"]
             img.paste(im.convert("RGB"), (int(round(dx + op["x"])), int(round(oy + dy + op["y"]))), im.getchannel("A"))
