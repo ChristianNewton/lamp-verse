@@ -1595,6 +1595,62 @@ def _home_passage(img, text, ctx, color):
     img.paste(Image.new("RGB", (w, h), color), (0, 0), ImageChops.lighter(faint, lit))
 
 
+def _fill_passage(img, text, ref, ctx, color, accent):
+    """fill=1 on a Mac: the whole desktop filled with the passage in three columns like a Bible page,
+    today's verse bright with its number in the accent color, the rest quieter around it."""
+    w, h = img.size
+    before, bnum, after, anum, cnum = (tuple(ctx) + ("",) * 5)[:5]
+    cols, gut = 3, w * 0.035
+    left, right, top, bottom = w * 0.07, w * 0.93, h * 0.09, h * 0.83  # clear of the menu bar and Dock
+    if len(f"{before} {text} {after}".split()) < 150:  # too little for three columns: one, centered
+        cols, left, right = 1, w * 0.27, w * 0.73
+    colw, room = (right - left - gut * (cols - 1)) / cols, bottom - top
+    dr = ImageDraw.Draw(img)
+
+    def segs(nb, na):
+        bw, aw = before.split(), after.split()
+        b, a = bw[len(bw) - nb:] if nb else [], aw[:na]
+        out = [(bnum, True, True, False)] if b and bnum and nb == len(bw) else []
+        out += [(x, True, False, False) for x in b]
+        out += [(cnum.replace("-", "–"), False, True, True)] if cnum else []
+        out += [(x, False, False, True) for x in text.split()]
+        out += [(anum, True, True, False)] if a and anum else []
+        return out + [(x, True, False, False) for x in a]
+
+    def rows_of(lines):
+        return -(-len(lines) // cols)
+
+    nb, na = len(before.split()), len(after.split())
+    for size in range(int(h * (0.032 if cols > 1 else 0.042)), max(13, int(h * 0.0125)) - 1, -1):
+        reg, bold = _font("verse", size, "Regular"), _font("verse", int(size * 0.62), "Bold")
+        lh, sp = int(size * 1.5), dr.textlength(" ", font=reg)
+        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, colw))
+        if rows_of(lines) * lh <= room:
+            break
+    while rows_of(lines) * lh > room and (nb or na):  # a very long passage: trim the far ends
+        nb, na = (nb - 1, na) if nb >= na and nb else (nb, na - 1)
+        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, colw))
+    rows = rows_of(lines)
+    y0 = top + (room - rows * lh) / 2
+    faint, lit, num = (Image.new("L", (w, h), 0) for _ in range(3))
+    pens = {k: ImageDraw.Draw(m) for k, m in (("faint", faint), ("lit", lit), ("num", num))}
+    end = (left, y0)
+    for i, line in enumerate(lines):
+        cx, y = left + (i // rows) * (colw + gut), y0 + (i % rows) * lh
+        for (word, _f, isb, hot), x, wd in line:
+            pen = "num" if hot and isb else "lit" if hot else "faint"
+            pens[pen].text((cx + x, y + (size * 0.12 if isb else 0)), word, font=bold if isb else reg,
+                           fill=245 if hot else 120)
+            if hot:
+                end = (cx + x + wd, y)
+    img.paste(Image.new("RGB", (w, h), color), (0, 0), ImageChops.lighter(faint, lit))
+    img.paste(Image.new("RGB", (w, h), accent), (0, 0), num)
+    rf = _font("verse", max(12, int(size * 0.62)), "Bold")  # the reference, small, at the end of the block
+    r = ref.upper()
+    dr = ImageDraw.Draw(img)
+    dr.text((right - dr.textlength(r, font=rf), y0 + rows * lh + lh * 0.5), r, font=rf, fill=accent)
+
+
 def _lay_context(dr, text, ref, w, box):
     """Like a sermon slide: the verse before and after, faint, today's bright with inline verse
     numbers, and its key phrase in a marker box. Without neighbours it is just the verse."""
@@ -1786,7 +1842,7 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
            period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, font=None,
-           textsize=None, place="auto", context=None, lastweek=None):
+           textsize=None, place="auto", context=None, lastweek=None, fill=False):
     arts = ART
     if photo:  # the visitor's own photo, centered
         theme = "_photo"
@@ -1824,6 +1880,11 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
     accent = (("#" + accent),) * 2 if accent else _accent_for(img, on_light, theme in arts, seed)
+    if fill and context is not None and text and w > h * 1.2:  # a Mac desktop filled with scripture
+        if theme in arts:
+            img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.4)
+        _fill_passage(img, text, ref, context, fg_c, accent[0])
+        return _encode(img, theme in arts)
 
     # iPad (square, so it survives rotation) and Mac (landscape): the verse is set in a phone-shaped
     # column in the middle, so every layout looks the same as on the phone, just with more photo around it.
@@ -2452,9 +2513,15 @@ def fetch_context(d, version, passage=None, span=1):
     b0, before, after = max(1, v - span), "", ""
     if v > 1:
         before = side(f"{b0}-{v - 1}" if b0 < v - 1 else b0)
-    try:
-        after = _clean(_passage(version, f"{book}.{ch}.{end + 1}-{end + span}")[0])
-    except Exception:  # noqa: BLE001  runs past the end of the chapter: just the next verse
+    for n in sorted({span, span * 2 // 3, span // 2, span // 4}, reverse=True):
+        if n < 2:
+            continue
+        try:  # a run past the end of the chapter fails: try a shorter one
+            after = _clean(_passage(version, f"{book}.{ch}.{end + 1}-{end + n}")[0])
+            break
+        except Exception:  # noqa: BLE001
+            pass
+    else:
         after = side(end + 1)
     return before, str(b0) if before else "", after, str(end + 1) if after else "", cur
 
@@ -2693,7 +2760,9 @@ def build(qs):
     if q.get("screen") == "home":  # In context: the whole passage, faint, behind the apps
         ctx = _verse_context(anchor, version, passage, 4) if real else None
         return draw(text, ref, home=True, **{**opts, "context": ctx or ("", "", "", "", "")}), ttl
-    if layout == "context" and real:
+    if q.get("fill") == "1" and size["w"] > size["h"] * 1.2:  # a Mac filled with scripture
+        opts.update(fill=True, context=_verse_context(anchor, version, passage, 12) if real else ("", "", "", "", ""))
+    elif layout == "context" and real:
         opts["context"] = _verse_context(anchor, version, passage, 1)
     if "lastweek" in cal and real:  # a small reminder of the verse seven days ago
         try:
@@ -2761,7 +2830,7 @@ def verse_json(qs):
         raise ValueError("bad passage")
     text, ref = fetch_verse(d, version, passage or None)
     out = {"date": d.isoformat(), "version": version, "passage": passage, "text": text, "ref": ref}
-    if q.get("context") in ("1", "4"):
+    if q.get("context") in ("1", "4", "12"):
         b, bn, a, an, cn = fetch_context(d, version, passage or None, int(q["context"]))
         out.update(before=b, before_num=bn, after=a, after_num=an, cur_num=cn)
     return out
@@ -2886,11 +2955,12 @@ SETTINGS = {
     "accent": lambda v: bool(HEX.match(v)),
     "bg": lambda v: bool(HEX.match(v)) or v == "none",
     "home": lambda v: v == "1",  # also set the Home Screen
-    "homepassage": lambda v: v == "1",  # In context: the passage on the Home Screen too (off by default)
+    "homepassage": lambda v: v == "1",
+    "fill": lambda v: v == "1",  # Mac: fill the desktop with the passage  # In context: the passage on the Home Screen too (off by default)
     "night": lambda v: v == "1",  # switch to the night version in the evening
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
-LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "widgets", "top", "period", "season",
+LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "fill", "widgets", "top", "period", "season",
               "verses", "plan", "cal", "note", "days", "homepassage", "fg", "accent", "bg"]
 
 

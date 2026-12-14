@@ -387,6 +387,7 @@
             <button type="button" data-p="">Auto</button><button type="button" data-p="left">Left</button><button
               type="button" data-p="center">Center</button><button type="button" data-p="right">Right</button>
           </div>
+          <label class="switch-row"><span>Fill the screen with scripture<small>The whole passage across your desktop, today's verse lit</small></span><input type="checkbox" class="switch" id="fill-on"></label>
         </div>
 
         <div class="field" id="version-field" hidden>
@@ -991,6 +992,7 @@
     if ($("font").value) p.set("font", $("font").value);
     if ($("textsize").value) p.set("textsize", $("textsize").value);
     if (place) p.set("place", place);
+    if ($("fill-on").checked) p.set("fill", "1");
     if ($("widgets-on").checked) p.set("widgets", "1");
     // Android lock screen clocks sit lower and bigger than iPhone's
     else if (isAndroid()) p.set("top", "0.36");
@@ -1113,7 +1115,7 @@
     pick.selected = true;
     modelChanged(pick === detectedOpt[k]);
   }));
-  for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
+  for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on", "fill-on"]) $(id).onchange = update;
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   let typing;
   for (const id of ["own", "note"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
@@ -1258,6 +1260,7 @@
     $("font").value = st.font || "";
     $("textsize").value = st.textsize || "";
     place = st.place || "";
+    $("fill-on").checked = st.fill === "1";
     $("week-on").checked = st.period === "week";
     $("homepassage-on").checked = st.homepassage === "1";
     $("season-on").checked = st.season === "1";
