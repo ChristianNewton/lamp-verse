@@ -191,6 +191,12 @@
            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23A7A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
            background-repeat: no-repeat; background-position: right 12px center; }
   input::placeholder { color: var(--faint); }
+  input[type=date] { min-height: 48px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--edge); background: var(--raised); color: var(--ink); font: 16px var(--sans); }
+  .day-row { display: grid; grid-template-columns: 1fr 48px; gap: 8px; margin-bottom: 14px; }
+  .day-row input[type=date], .day-row .day-ref { grid-column: 1 / 2; }
+  .day-row .day-x { grid-column: 2; grid-row: 1; min-height: 48px; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); color: var(--muted); font-size: 22px; cursor: pointer; }
+  .day-row .day-x:hover { color: var(--ink); }
+  @media (min-width: 640px) { .day-row { grid-template-columns: 160px 1fr 48px; } .day-row .day-x { grid-column: 3; grid-row: 1; } .day-row .day-ref { grid-column: 2 / 3; } .day-row .day-label { grid-column: 2 / 3; } }
   .colors { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 12px; }
   .color { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
   .color input { width: 44px; height: 44px; padding: 0; border: 1px solid var(--edge); border-radius: 10px; background: none; cursor: pointer; }
@@ -370,7 +376,8 @@
             <button type="button" data-c="">Nothing</button><button type="button" data-c="month">Month</button><button
               type="button" data-c="weekcal">Week</button><button type="button" data-c="dots">Year in dots</button><button
               type="button" data-c="reading">Bible in a year</button><button type="button" data-c="season">Church season</button><button
-              type="button" data-c="countdown">Countdown</button>
+              type="button" data-c="countdown">Countdown</button><button
+              type="button" data-c="lastweek">A week ago</button>
           </div>
         </div>
 
@@ -422,6 +429,12 @@
               <label class="label" for="note">A line of your own <small>(optional)</small></label>
               <input type="text" id="note" maxlength="60" placeholder="Like “Pray for Mom”, shown under the verse">
             </div>
+            <div class="field" id="days-field">
+              <label class="label">Special days <small>(optional)</small></label>
+              <p class="help" style="margin:-6px 0 12px">On these dates each year, your own verse and a line like “Baptism · 3 years ago today”.</p>
+              <div id="days-rows"></div>
+              <button type="button" class="link-btn" id="add-day">+ Add a day</button>
+            </div>
           </div>
 
           <div class="group">
@@ -461,6 +474,7 @@
             <label class="switch-row"><span>Show the church season<small>Like “Advent · Week 2”</small></span><input type="checkbox" class="switch" data-cal="season"></label>
             <label class="switch-row"><span>Countdown<small>Days until Christmas and Easter</small></span><input type="checkbox" class="switch" data-cal="countdown"></label>
             <label class="switch-row"><span>Bible in a year<small>Today's chapters</small></span><input type="checkbox" class="switch" data-cal="reading"></label>
+            <label class="switch-row"><span>A week ago<small>Last week's verse, small, to remember it</small></span><input type="checkbox" class="switch" data-cal="lastweek"></label>
           </div>
 
           <div class="group">
@@ -773,11 +787,11 @@
   const BASIC_THEMES = ["dark", "light", "horizon", "tree", "ridges", "curve", "dappled", "ripple", "random"];
   // Drawn styles from before the photo styles: kept working for anyone using one, never offered.
   const RETIRED = ["dawn", "alpine", "starlight", "ocean", "aurora", "linen", "marble", "advent", "christmas", "lent", "easter"];
-  const BASIC_LAYOUTS = ["classic", "quiet", "editorial", "context", "page", "elegant", "bold", "collage", "random"];
+  const BASIC_LAYOUTS = ["classic", "quiet", "editorial", "context", "elegant", "bold", "collage", "random"];
   const LAYOUTS = {
     classic: "Classic", framed: "Framed", bold: "Bold", elegant: "Elegant", statement: "Statement",
     sideways: "Sideways", lettered: "Lettered", orbit: "Orbit", keyword: "Keyword", quiet: "Quiet",
-    editorial: "Editorial", context: "In context", page: "Bible page", margin: "Margin note", collage: "Collage", random: "Surprise me",
+    editorial: "Editorial", context: "In context", collage: "Collage", random: "Surprise me",
   };
   const $ = (id) => document.getElementById(id);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -984,6 +998,8 @@
     const cal = opts.cal || [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
     if (cal.length) p.set("cal", cal.join(","));
     if ($("note").value.trim()) p.set("note", $("note").value.trim());
+    const days = daysValue();
+    if (days) p.set("days", days);
     if (opts.mode) p.set("mode", opts.mode);
     if (opts.format) { p.set("format", opts.format); p.delete("w"); p.delete("h"); p.delete("top"); }
     if ($("colors-on").checked) for (const c of ["fg", "accent", "bg"]) if (colors[c]) p.set(c, $(c).value.slice(1));
@@ -1140,7 +1156,7 @@
     { l: "statement", t: "sepia", cal: ["reading"], name: "Bible in a year" },
     { l: "orbit", t: "ridges", cal: [], week: true, name: "Verse of the week" },
     { l: "context", t: "night", name: "In context" },
-    { l: "page", t: "sepia", name: "Bible page" },
+
     { l: "framed", t: "lake" }, { l: "orbit", t: "pines" }, { l: "elegant", t: "peaks" },
     { l: "sideways", t: "dark" }, { l: "lettered", t: "dunes" }, { l: "bold", t: "woods" },
   ];
@@ -1178,6 +1194,38 @@
   sizeIdeas();
 
   // ---- saved wallpapers
+  const clean = (t) => t.replace(/[|;]/g, " ").replace(/\s+/g, " ").trim();
+  function daysValue() {
+    return [...document.querySelectorAll("#days-rows .day-row")].map(r => {
+      const [d, l, v] = r.querySelectorAll("input");
+      const date = d.value, label = clean(l.value).slice(0, 30), ref = clean(v.value);
+      return /^\d{4}-\d{2}-\d{2}$/.test(date) && label ? `${date}|${label}${ref ? "|" + ref : ""}` : "";
+    }).filter(Boolean).slice(0, 5).join(";");
+  }
+  let dayTimer;
+  const daysChanged = () => { clearTimeout(dayTimer); dayTimer = setTimeout(update, 600); };
+  function addDayRow(date = "", label = "", ref = "") {
+    const rows = $("days-rows");
+    if (rows.children.length >= 5) return;
+    const r = document.createElement("div");
+    r.className = "day-row";
+    r.innerHTML = '<input type="date" aria-label="Date"><input type="text" class="day-label" maxlength="30" placeholder="Baptism" aria-label="What it marks"><input type="text" class="day-ref" placeholder="Verse, like Romans 6:4 (optional)" aria-label="Verse"><button type="button" class="day-x" aria-label="Remove">×</button>';
+    const [d, l, v] = r.querySelectorAll("input");
+    d.value = date; l.value = label; v.value = ref;
+    r.oninput = daysChanged; r.onchange = daysChanged;
+    r.querySelector(".day-x").onclick = () => { r.remove(); $("add-day").hidden = false; update(); };
+    rows.appendChild(r);
+    $("add-day").hidden = rows.children.length >= 5;
+  }
+  function setDays(str) {
+    $("days-rows").innerHTML = "";
+    $("add-day").hidden = false;
+    for (const e of (str || "").split(";").slice(0, 5)) {
+      const [d, l, v] = e.split("|");
+      if (d && l) addDayRow(d, l, v || "");
+    }
+  }
+  $("add-day").onclick = () => { addDayRow(); $("days-rows").querySelector(".day-row:last-child input").focus(); };
   function settingsNow() {
     const o = Object.fromEntries(new URL(link()).searchParams);
     if (otherDevice()) {
@@ -1210,6 +1258,7 @@
     const cal = (st.cal || "").split(",");
     document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
     $("note").value = st.note || "";
+    setDays(st.days);
     let anyColor = false;
     for (const c of ["fg", "accent", "bg"]) { colors[c] = !!st[c]; if (st[c]) { $(c).value = "#" + st[c]; anyColor = true; } }
     $("colors-on").checked = anyColor;

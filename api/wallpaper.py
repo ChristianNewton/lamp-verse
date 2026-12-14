@@ -354,6 +354,7 @@ def _font(name, size, weight=None):
     with VERSE_FONT / REF_FONT, or swapped by the visitor's font choice. weight: a named instance
     like 'Regular' or 'Medium'."""
     name = getattr(_font_swap, "map", {}).get(name, name)
+    size = max(1, int(size))  # a very crowded screen can ask for less; never crash on it
     key = (name, size, weight)
     if key in _font_cache:
         return _font_cache[key]
@@ -1548,6 +1549,48 @@ def _flow(dr, segs, reg, bold, sp, avail):
     return lines
 
 
+def _home_passage(img, text, ctx, color):
+    """The In context Home Screen: the verses around today's set as one faint page behind the app icons,
+    today's verse a little brighter, so the Lock Screen's verse sits in its passage."""
+    w, h = img.size
+    before, bnum, after, anum, cnum = (tuple(ctx) + ("",) * 5)[:5]
+    left, width = w * 0.08, w * 0.84
+    if w > h * 0.8:  # iPad: a centered page, not a line across the whole screen
+        width = min(width, h * 0.62)
+        left = (w - width) / 2
+    dr = ImageDraw.Draw(img)
+
+    def segs(nb, na):
+        bw, aw = before.split(), after.split()
+        b, a = bw[len(bw) - nb:] if nb else [], aw[:na]
+        out = [(bnum, True, True, False)] if b and bnum and nb == len(bw) else []
+        out += [(x, True, False, False) for x in b]
+        out += [(cnum.replace("-", "–"), False, True, True)] if cnum else []
+        out += [(x, False, False, True) for x in text.split()]
+        out += [(anum, True, True, False)] if a and anum else []
+        return out + [(x, True, False, False) for x in a]
+
+    nb, na = len(before.split()), len(after.split())
+    top, room = h * 0.12, h * 0.78
+    for size in range(int(w * 0.055), 13, -1):
+        reg, bold = _font("verse", size, "Regular"), _font("verse", int(size * 0.64), "Bold")
+        lh, sp = int(size * 1.45), dr.textlength(" ", font=reg)
+        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width))
+        if len(lines) * lh <= room:
+            break
+    while len(lines) * lh > room and (nb or na):  # still too long at the smallest size: trim the ends
+        nb, na = (nb - 1, na) if nb >= na and nb else (nb, na - 1)
+        lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width))
+    mask = Image.new("L", (w, h), 0)
+    md = ImageDraw.Draw(mask)
+    y0 = top + (room - len(lines) * lh) / 2
+    for i, line in enumerate(lines):
+        for (word, faint, isb, hot), x, wd in line:
+            f = bold if isb else reg
+            md.text((left + x, y0 + i * lh + (size * 0.1 if isb else 0)), word, font=f, fill=110 if hot else 55)
+    img.paste(Image.new("RGB", (w, h), color), (0, 0), mask)
+
+
 def _lay_context(dr, text, ref, w, box):
     """Like a sermon slide: the verse before and after, faint, today's bright with inline verse
     numbers, and its key phrase in a marker box. Without neighbours it is just the verse."""
@@ -1622,213 +1665,10 @@ def _lay_context(dr, text, ref, w, box):
     return ops, block, s
 
 
-def _lay_page(dr, text, ref, w, box):
-    """An open printed Bible: book and chapter over a thin rule, then two columns of small serif, with a
-    drop-cap chapter number when the text starts at verse 1. Today's verse is bright with an accent
-    number and underline; the verses around it are faint. Without neighbours it is just the verse."""
-    ctx = getattr(_font_swap, "context", None) or ("", "", "", "", "")
-    before, bnum, after, anum, cnum = (list(ctx) + [""] * 5)[:5]
-    H, tot, gut = box[3] - box[1], w * 0.84, w * 0.05
-    left0, colw = (w - tot) / 2, (tot - gut) / 2
-    m = re.match(r"^(.+?)\s+(\d+)(?::|$)", ref)
-    head = f"{m.group(1)} {m.group(2)}" if m else ref
-    chap = m.group(2) if m else ""
-    if not cnum and ":" in ref:
-        cnum = ref.split(":", 1)[1].strip()
-    bw, aw, vw = before.split(), after.split(), text.split()
-    cstart = int(re.match(r"\d+", cnum).group()) if re.match(r"\d+", cnum or "") else 0
-    dropcap = bool(chap) and ((bw and bnum == "1") or (not bw and cstart == 1))
-    has_ctx = bool(bw or aw)
-
-    def build(nb, na):
-        segs = []
-        b = bw[len(bw) - nb:] if nb else []
-        a = aw[:na]
-        if b and nb < len(bw):
-            b = ["…" + b[0]] + b[1:]
-        if b and bnum and nb == len(bw) and not dropcap:
-            segs.append((bnum, True, True, False))
-        segs += [(x, True, False, False) for x in b]
-        if cnum and (b or a or True) and not (dropcap and not b and cstart == 1 and "-" not in cnum):
-            segs.append((cnum.replace("-", "–"), False, True, False))
-        segs += [(x, False, False, True) for x in vw]  # hot = today's words
-        if a and anum:
-            segs.append((anum, True, True, False))
-        a = list(a)
-        if a and na < len(aw):
-            a[-1] += "…"
-        segs += [(x, True, False, False) for x in a]
-        return segs
-
-    hs = int(w * 0.027)
-    head_f = _font("sans", hs, "SemiBold")
-    top_h = int(hs * 3.3)
-    start = int(w * (0.036 if has_ctx else 0.05))
-    cols = 2 if has_ctx else 1
-    cw = colw if has_ctx else tot * 0.92
-    for s in range(start, 13, -1):
-        reg, bold = _font("verse", s, "Regular"), _font("verse", int(s * 0.64), "Bold")
-        lh, sp = int(s * 1.5), dr.textlength(" ", font=reg)
-        nmax = max(3, int((H - top_h - lh * 2) // lh))
-        dcf = _font("verse", 100, "Bold")
-        if dropcap:
-            capH = reg.getbbox("H")[3] - reg.getbbox("H")[1]
-            bb = dcf.getbbox(chap)
-            dcs = int(100 * (2 * lh + capH) / max(1, bb[3] - bb[1]))
-            dcf = _font("verse", dcs, "Bold")
-            dcw = dr.textlength(chap, font=dcf) + s * 0.4
-        else:
-            dcw = 0
-        avail = lambda i: ((dcw, cw - dcw) if (dropcap and i < 3) else (0.0, cw))  # noqa: E731
-        if _flow(dr, build(0, 0), reg, bold, sp, avail).__len__() <= nmax * cols:
-            break
-    nb, na = len(bw), len(aw)
-    lines = _flow(dr, build(nb, na), reg, bold, sp, avail)
-    while len(lines) > nmax * cols and (nb or na):  # trim the neighbours evenly until it fits
-        if nb >= na and nb:
-            nb -= 1
-        elif na:
-            na -= 1
-        lines = _flow(dr, build(nb, na), reg, bold, sp, avail)
-    if dropcap and bw and nb < len(bw):  # the page no longer starts at verse 1: no chapter number
-        dropcap = False
-        lines = _flow(dr, build(nb, na), reg, bold, sp, avail)
-        while len(lines) > nmax * cols and (nb or na):
-            if nb >= na and nb:
-                nb -= 1
-            elif na:
-                na -= 1
-            lines = _flow(dr, build(nb, na), reg, bold, sp, avail)
-    if cols == 2:
-        per = max((len(lines) + 1) // 2, 3 if dropcap else 1)
-        colsl = [lines[:per], lines[per:]]
-    else:
-        colsl = [lines]
-    nrows = max(len(c) for c in colsl)
-    ops = []
-    _text(ops, 0, head.upper(), head_f, "sub", hs * 0.22)
-    ops.append({"k": "line", "y": int(hs * 1.9), "half": tot / 2, "width": max(2, w // 600), "fill": "sub", "a": 255})
-    y0 = top_h
-    if dropcap:
-        capH = reg.getbbox("H")
-        ops.append({"k": "text", "y": y0 + capH[1] - dcf.getbbox(chap)[1], "s": chap, "font": dcf,
-                    "fill": "accent", "tr": 0, "x": left0})
-    nf = _font("verse", int(s * 0.64), "Bold")
-    for ci, col in enumerate(colsl):
-        cx = left0 + ci * (colw + gut) if has_ctx else left0 + (tot - cw) / 2
-        for li, line in enumerate(col):
-            y = y0 + li * lh
-            run = None
-            for seg, x, wd in line:
-                word, faint, isb, hot = seg
-                if isb:
-                    op = {"k": "text", "y": y + int(s * 0.1), "s": word, "font": bold, "fill": "sub" if faint else "accent",
-                          "tr": 0, "x": cx + x}
-                else:
-                    op = {"k": "text", "y": y, "s": word, "font": reg, "fill": "sub" if faint else "main", "tr": 0,
-                          "x": cx + x}
-                if faint:
-                    op["a"] = 95
-                ops.append(op)
-                if hot:
-                    run = [run[0] if run else x, x + wd]
-            if run:
-                ops.append({"k": "bar", "fill": "accent", "r": 1,
-                            "box": (cx + run[0], y + int(s * 1.2), cx + run[1], y + int(s * 1.2) + max(2, int(s * 0.07)))})
-    ry = y0 + nrows * lh + int(s * 0.5)
-    rs = max(14, int(s * 0.78))
-    rf = _font("verse", rs, "Regular")
-    ops.append({"k": "text", "y": ry, "s": ref, "font": rf, "fill": "sub", "tr": 0, "x": left0 + tot - _tw(dr, ref, rf)})
-    return ops, ry + int(rs * 1.4), s
-
-
-def _lay_margin(dr, text, ref, w, box):
-    """A study Bible: the verse set left, its key word underlined by hand, and a handwritten note in the
-    margin with a small arrow to that line: the visitor's own note, or today's date the way people date
-    verses in their Bibles."""
-    H, left, width = box[3] - box[1], w * 0.08, w * 0.62
-    rs = max(14, int(w * 0.024))
-    key = _keyword(text) or ""
-    for s in range(int(w * 0.06), 15, -1):
-        f = _font("verse", s, "Regular")
-        lines = _wrap_t(dr, text, f, width)
-        lh = int(s * 1.4)
-        block = lh * len(lines) + int(s * 0.9) + rs
-        if block <= H:
-            break
-    ops = []
-    for i, line in enumerate(lines):
-        _text(ops, i * lh, line, f, "main", x=left)
-    kw = [_bare(x) for x in key.split()]
-    hit = None  # (line, x0, x1)
-    if kw:
-        for i, line in enumerate(lines):
-            ws = line.split()
-            for j in range(len(ws) - len(kw) + 1):
-                if [_bare(x) for x in ws[j:j + len(kw)]] == kw:
-                    x0 = left + _tw(dr, " ".join(ws[:j]) + (" " if j else ""), f)
-                    seg = " ".join(ws[j:j + len(kw)])
-                    seg_t = re.sub(r"[^\w’']+$", "", seg)  # no trailing punctuation under the line
-                    hit = (i, x0, x0 + _tw(dr, seg_t, f))
-                    break
-            if hit:
-                break
-    if hit:
-        i, x0, x1 = hit
-        yb = i * lh + int(s * 1.16)
-        sw = max(3, int(0.06 * s))
-        pts = [(x0 - s * 0.04 + (x1 - x0 + s * 0.1) * t / 12,
-                yb + math.sin(math.pi * t / 12) * s * 0.07 - (t / 12) * s * 0.05) for t in range(13)]
-        ops.append({"k": "poly", "pts": pts, "width": sw, "fill": "accent"})
-        # the note: brush script in the right margin, tilted up, sized to the margin
-        mx0, mx1 = w * 0.72, w * 0.94
-        note = getattr(_font_swap, "margin_note", "") or key
-        for ns in range(int(w * 0.075), int(w * 0.03), -2):  # as large as fits, up to three lines
-            bf = _font("brush", ns)
-            nl = _wrap_t(dr, note, bf, (mx1 - mx0) * 0.95)
-            if len(nl) <= (1 if len(note) <= 8 else 3) and all(_tw(dr, x, bf) <= mx1 - mx0 for x in nl):  # a date stays on one line
-                break
-        parts = [t.crop(t.getbbox() or (0, 0, 1, 1)) for t in (_text_tile(x, bf) for x in nl)]
-        step = int(ns * 1.05)
-        tile = Image.new("L", (max(t.width for t in parts), step * (len(parts) - 1) + parts[-1].height), 0)
-        for k, t in enumerate(parts):
-            tile.paste(t, ((tile.width - t.width) // 2, k * step))
-        tile = _rotate(tile, 8)
-        if tile.width > mx1 - mx0:
-            tile = tile.resize((int(mx1 - mx0), max(1, int(tile.height * (mx1 - mx0) / tile.width))), Image.LANCZOS)
-        ay0 = i * lh + s * 0.62  # level with the middle of the underlined word's line
-        tx, ty = mx0 + (mx1 - mx0 - tile.width) / 2, ay0 - tile.height * 0.5
-        ops.append({"k": "tile", "img": tile, "x": tx, "y": ty, "fill": "accent"})
-        # a short curved arrow from the note to the end of that line, like a real margin note (it never
-        # crosses the words; the underline marks the word itself)
-        ax0 = tx - w * 0.012
-        ax1, ay1 = left + _tw(dr, lines[i], f) + s * 0.3, i * lh + s * 0.62
-        if ax0 - ax1 < w * 0.03:  # the line runs almost to the margin: start the arrow just under the note
-            ax0, ay0 = tx + tile.width * 0.2, ty + tile.height * 0.95
-        cx_, cy_ = (ax0 + ax1) / 2, max(ay0, ay1) + s * 0.25
-        apts = []
-        for t in range(17):
-            u = t / 16
-            apts.append(((1 - u) ** 2 * ax0 + 2 * u * (1 - u) * cx_ + u * u * ax1,
-                         (1 - u) ** 2 * ay0 + 2 * u * (1 - u) * cy_ + u * u * ay1))
-        aw_ = max(3, int(w * 0.004))
-        ops.append({"k": "poly", "pts": apts, "width": aw_, "fill": "accent"})
-        dxv, dyv = apts[-1][0] - apts[-4][0], apts[-1][1] - apts[-4][1]
-        ang, hl = math.atan2(dyv, dxv), w * 0.026
-        for da in (2.6, -2.6):
-            ops.append({"k": "poly", "width": aw_, "fill": "accent",
-                        "pts": [(ax1, ay1), (ax1 + hl * math.cos(ang + da), ay1 + hl * math.sin(ang + da))]})
-        block = max(block, int(ty + tile.height) + 4)
-    ry = lh * len(lines) + int(s * 0.9)
-    _text(ops, ry, ref.upper(), _font("sans", rs, "SemiBold"), "sub", rs * 0.18, x=left)
-    return ops, max(block, ry + rs), s
-
-
 LAYOUTS = {"classic": _lay_classic, "framed": _lay_framed, "bold": _lay_bold, "elegant": _lay_elegant,
            "statement": _lay_statement, "sideways": _lay_sideways, "lettered": _lay_lettered,
            "orbit": _lay_orbit, "keyword": _lay_keyword, "quiet": _lay_quiet, "editorial": _lay_editorial,
-           "collage": _lay_collage, "context": _lay_context,
-           "page": _lay_page, "margin": _lay_margin}
+           "collage": _lay_collage, "context": _lay_context}
 
 
 def _hgradient(w, h, c1, c2):
@@ -1942,7 +1782,7 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
            period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, font=None,
-           textsize=None, place="auto", context=None):
+           textsize=None, place="auto", context=None, lastweek=None):
     arts = ART
     if photo:  # the visitor's own photo, centered
         theme = "_photo"
@@ -1974,6 +1814,8 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         if theme in arts:
             img = img.filter(ImageFilter.GaussianBlur(w / 40))
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
+        if context is not None and text:  # In context: the whole passage, faint, behind the apps
+            _home_passage(img, text, context, fg_c)
         return _encode(img, theme in arts)
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
@@ -1993,11 +1835,8 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     margin = int(w * 0.11)
     dr = ImageDraw.Draw(img)
     band_left = w * 0.10 if layout in LEFT_LAYOUTS else None  # match the verse's left edge
-    if layout == "margin":  # Margin note writes the visitor's note (or today's date) in the margin instead
-        d_ = day or date.today()
-        _font_swap.margin_note, note = note or f"{d_:%b} {d_.day}", ""
-    band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series, band_left)
-                    if (extras or note or period_week or series) else ([], 0))
+    band, band_h = (_band(dr, w, h, day or date.today(), extras, note, period_week, series, band_left, lastweek)
+                    if (extras or note or period_week or series or lastweek) else ([], 0))
     # The calendar ends well above the bottom: iOS shows notifications (and "No Older Notifications")
     # in the lower quarter of the Lock Screen, above the flashlight and camera buttons.
     band_y = int(h * min(bottom, band_bottom)) - band_h
@@ -2011,7 +1850,6 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     finally:
         _font_swap.map = {}
         _font_swap.context = None
-        _font_swap.margin_note = ""
     oy = box[1] + max(0, (box[3] - box[1] - block_h) // 2)
 
     masks = {k: Image.new("L", (w, h), 0) for k in ("main", "sub", "accent", "shape")}  # shape: pictures, measured not painted
@@ -2235,10 +2073,10 @@ def countdown_label(d):
     return ""
 
 
-LEFT_LAYOUTS = ("quiet", "editorial", "context", "margin")  # left-aligned layouts: the calendar lines up under them
+LEFT_LAYOUTS = ("quiet", "editorial", "context")  # left-aligned layouts: the calendar lines up under them
 
 
-def _band(dr, w, h, d, extras, note, period_week, series="", left=None):
+def _band(dr, w, h, d, extras, note, period_week, series="", left=None, lastweek=None):
     """Ops for the calendar band under the verse (absolute positions measured from its top), and its
     height. Each extra is small and quiet so the verse stays the main thing. With `left`, everything
     starts at that x instead of being centered, to sit under a left-aligned layout like Quiet."""
@@ -2373,6 +2211,24 @@ def _band(dr, w, h, d, extras, note, period_week, series="", left=None):
         y += int(12 * gap)
         to_go = (date(d.year, 12, 31) - d).days
         caption(f"Day {d.timetuple().tm_yday} · {to_go} to go")
+    if lastweek:  # last week's verse, small: the reference as a caption, then two lines at most
+        lt, lr = lastweek
+        if y:
+            y += int(cs * 0.4)
+        caption("A week ago · " + lr)
+        y += int(cs * 0.8)
+        lf = _font("verse", int(cs * 1.15), "Italic")
+        ll = _wrap_t(dr, lt, lf, w * 0.72)
+        if len(ll) > 2:
+            ll = ll[:2]
+            while ll[1] and _tw(dr, ll[1] + "…", lf) > w * 0.72:
+                ll[1] = ll[1].rsplit(" ", 1)[0] if " " in ll[1] else ""
+            ll[1] = ll[1].rstrip(",;:") + "…"
+        for line in ll:
+            op = {"k": "text", "y": y, "s": line, "font": lf, "fill": "sub", "tr": 0, "x": left, "a": 210}
+            ops.append(op)
+            y += int(cs * 1.6)
+        y -= int(cs * 0.45)
     if note:
         if y:
             y += int(cs * 1.5)
@@ -2481,6 +2337,55 @@ def parse_refs(s):
             end = f"-{m.group(4)}" if m.group(4) and int(m.group(4)) > int(m.group(3)) else ""
             out.append(f"{code}.{int(m.group(2))}.{int(m.group(3))}{end}")
     return out
+
+
+# ---------------------------------------------------------------- special days
+_DAY = re.compile(r"^(?:(\d{4})-)?(\d{1,2})-(\d{1,2})$")
+
+
+def _days_raw(s):
+    """Up to 5 valid 'YYYY-MM-DD|Label|Ref' entries (year and ref optional) as
+    (month, day, year, label, ref_text, passage); anything invalid is dropped."""
+    out = []
+    for part in (s or "").split(";")[:20]:
+        bits = part.split("|")
+        m = _DAY.match(bits[0].strip())
+        label = clean_note(bits[1].replace(";", " "))[:30].strip() if len(bits) > 1 else ""
+        if not m or not label:
+            continue
+        y, mo, d = (int(m.group(1)) if m.group(1) else None), int(m.group(2)), int(m.group(3))
+        try:
+            date(y or 2000, mo, d)  # 2000 is a leap year, so 02-29 is allowed without a year
+        except ValueError:
+            continue
+        ref = " ".join(re.sub(r"[^\w\s.:\-–]", "", bits[2]).split())[:40] if len(bits) > 2 else ""
+        refs = parse_refs(ref) if ref else []
+        out.append((mo, d, y, label, ref if refs else "", refs[0] if refs else None))
+        if len(out) == 5:
+            break
+    return out
+
+
+def parse_days(s):
+    """-> [(month, day, year_or_None, label, passage_or_None)], at most 5."""
+    return [(mo, d, y, label, passage) for mo, d, y, label, _, passage in _days_raw(s)]
+
+
+def serialize_days(s):
+    """The cleaned, normalized text form of a days value (for saved settings and links)."""
+    return ";".join(
+        (f"{y:04d}-" if y else "") + f"{mo:02d}-{d:02d}|{label}" + (f"|{ref}" if ref else "")
+        for mo, d, y, label, ref, _ in _days_raw(s))
+
+
+def special_day(days, today):
+    """The first entry for today (Feb 29 counts on Feb 28 in a non-leap year) as (series, passage)."""
+    leap = today.year % 4 == 0 and (today.year % 100 != 0 or today.year % 400 == 0)
+    for mo, d, y, label, passage in days:
+        if (mo, d) == (today.month, today.day) or (mo, d) == (2, 29) and not leap and (today.month, today.day) == (2, 28):
+            n = today.year - y if y else 0
+            return (f"{label} \u00b7 {n} year{'s' if n != 1 else ''} ago today" if n > 0 else label), passage
+    return None
 
 
 # ---------------------------------------------------------------- handler
@@ -2633,7 +2538,7 @@ FALLBACK_VERSES = [
 ]
 
 RANDOM_THEMES = ["dark", "night", "sepia"]  # plus every photo style; the drawn styles are retired
-RANDOM_LAYOUTS = [k for k in LAYOUTS if k not in ("classic", "context", "page")]  # page needs the network
+RANDOM_LAYOUTS = [k for k in LAYOUTS if k not in ("classic", "context")]  # context needs the network
 
 
 def _daily(options, day, salt):
@@ -2696,7 +2601,7 @@ def build(qs):
         size.update(top=_num(q.get("top"), 0.22, 0.1, 0.55, float), bottom=0.80, band_bottom=0.84)
     if q.get("format") == "story":  # for sharing: Instagram/Facebook story size, no clock to clear
         size = dict(w=1080, h=1920, top=0.10, bottom=0.90, band_bottom=0.90)
-    cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week"))
+    cal = tuple(x for x in q.get("cal", "").split(",") if x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week", "lastweek"))
     note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
     opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo,
                 font=q.get("font") if q.get("font") in FONT_CHOICES else None,
@@ -2709,9 +2614,10 @@ def build(qs):
     midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
     ttl = int((midnight - now).total_seconds())
 
-    if q.get("screen") == "home":
+    if q.get("screen") == "home" and layout != "context":  # In context's Home Screen needs the verse too
         return render("", "", home=True, **opts), ttl
 
+    real = False  # the real verse was fetched (not custom text or the built-in fallback)
     # Custom text is for local testing only, so nobody can put their own words on your domain.
     if "text" in q and os.environ.get("LAMP_ALLOW_TEXT") == "1":
         text, ref = q["text"][:600], q.get("ref", "")[:60]
@@ -2727,6 +2633,10 @@ def build(qs):
             week, theme_name, plan = awake_az(today)
             opts["series"] = f"Awake AZ · Week {week} · {theme_name}"
         passage = plan[seed % len(plan)] if plan else None
+        sd = special_day(parse_days(q.get("days")), today)
+        if sd:  # the visitor's own day (anniversary): its line, and its passage if it has one
+            opts["series"] = sd[0]
+            passage = sd[1] or passage
         real = False
         try:
             try:
@@ -2746,8 +2656,17 @@ def build(qs):
             text, ref = FALLBACK_VERSES[seed % len(FALLBACK_VERSES)]
             ttl = 300
 
-    if layout in ("context", "page") and real:
-        opts["context"] = _verse_context(anchor, version, passage, 4 if layout == "page" else 1)
+    if q.get("screen") == "home":  # In context: the whole passage, faint, behind the apps
+        ctx = _verse_context(anchor, version, passage, 4) if real else None
+        return render(text, ref, home=True, **{**opts, "context": ctx or ("", "", "", "", "")}), ttl
+    if layout == "context" and real:
+        opts["context"] = _verse_context(anchor, version, passage, 1)
+    if "lastweek" in cal and real:  # a small reminder of the verse seven days ago
+        try:
+            plan_ago = plan[(seed - 7) % len(plan)] if plan else None
+            opts["lastweek"] = _verse(anchor - timedelta(days=7), version, plan_ago)
+        except Exception as e:  # noqa: BLE001
+            print("lamp: last week's verse unavailable:", repr(e))
     return render(text, ref, **opts), ttl
 
 
@@ -2919,6 +2838,7 @@ SETTINGS = {
     "verses": lambda v: len(v) <= 400,
     "cal": lambda v: all(x in ("month", "weekcal", "dots", "season", "countdown", "reading", "week") for x in v.split(",")),
     "note": lambda v: len(v) <= 60,
+    "days": lambda v: bool(v),
     "fg": lambda v: bool(HEX.match(v)),
     "accent": lambda v: bool(HEX.match(v)),
     "bg": lambda v: bool(HEX.match(v)),
@@ -2927,7 +2847,7 @@ SETTINGS = {
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
 LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "widgets", "top", "period", "season",
-              "verses", "plan", "cal", "note", "fg", "accent", "bg"]
+              "verses", "plan", "cal", "note", "days", "fg", "accent", "bg"]
 
 
 def _valid_tz(v):
@@ -2947,6 +2867,8 @@ def clean_settings(raw):
         v = str(v).strip()
         if k == "note":
             v = clean_note(v)
+        elif k == "days":
+            v = serialize_days(v)
         try:
             if v and check(v):
                 out[k] = v
