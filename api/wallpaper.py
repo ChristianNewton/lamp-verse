@@ -1549,7 +1549,7 @@ def _flow(dr, segs, reg, bold, sp, avail, hot=None):
     return lines
 
 
-def _home_passage(img, text, ref, ctx, color, shadow=False):
+def _home_passage(img, text, ref, ctx, color, shadow=False, bottom_frac=0.41):
     """In context's Home Screen (homepassage=1), set in the top rows so the apps below sit on plain photo
     (iOS 18 lets apps sit anywhere). Today's verse is large on its own lines; the scripture just before
     and after it is small, faint and softly out of focus above and below, so it still reads as a passage."""
@@ -1560,7 +1560,7 @@ def _home_passage(img, text, ref, ctx, color, shadow=False):
         width = min(width, h * 0.62)
         left = (w - width) / 2
     dr = ImageDraw.Draw(img)
-    top, bottom = h * 0.09, h * (0.41 if w < h * 0.8 else 0.37)
+    top, bottom = h * 0.09, h * bottom_frac
     room = bottom - top
     col = lambda i: (0.0, width)
 
@@ -1869,7 +1869,7 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
            period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, font=None,
-           textsize=None, place="auto", context=None, lastweek=None, fill=False):
+           textsize=None, place="auto", context=None, lastweek=None, fill=False, home_rows=3):
     arts = ART
     if photo:  # the visitor's own photo, centered
         theme = "_photo"
@@ -1898,20 +1898,32 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
         shadow = True
 
     if home:  # Home Screen: the same background, softened and dimmed so app icons stay readable
+        # with a verse (homepassage=1) it sits in the top rows, which the visitor keeps empty (3, or 2)
+        hb = (0.41 if home_rows == 3 else 0.30) if w < h * 0.8 else (0.37 if home_rows == 3 else 0.27)
         if theme in arts:
             sharp = img
             img = img.filter(ImageFilter.GaussianBlur(w / 40))
-            if context is not None and text:  # the passage's photo stays sharp, fading to soft where apps begin
+            if text:  # the photo stays sharp behind the verse, fading to soft where the apps begin
+                edge = int(h * (hb - 0.02))
                 fade = Image.linear_gradient("L").resize((1, int(h * 0.08)))
                 mask = Image.new("L", (w, h), 0)
-                mask.paste(255, (0, 0, w, int(h * 0.39)))
-                mask.paste(ImageOps.invert(fade).resize((w, int(h * 0.08))), (0, int(h * 0.39)))
+                mask.paste(255, (0, 0, w, edge))
+                mask.paste(ImageOps.invert(fade).resize((w, int(h * 0.08))), (0, edge))
                 img = Image.composite(sharp, img, mask)
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
-        if context is not None and text:  # In context: the whole passage, faint, behind the apps
-            # light text goes pure white here, so the verse pops off the photo; dark text stays as it is
-            _home_passage(img, text, ref, context, "#ffffff" if sum(_hex(fg_c)) >= 380 else fg_c)
-        return _encode(img, theme in arts)
+        if not text:
+            return _encode(img, theme in arts)
+        if layout == "context":  # In context: today's verse large, the verses around it small and faint
+            _font_swap.map = FONT_CHOICES.get(font, {})
+            try:  # light text goes pure white here, so the verse pops off the photo; dark text stays as it is
+                _home_passage(img, text, ref, context or ("",) * 5, "#ffffff" if sum(_hex(fg_c)) >= 380 else fg_c,
+                              bottom_frac=hb)
+            finally:
+                _font_swap.map = {}
+            return _encode(img, theme in arts)
+        # any other layout: drawn in its own style, just set in the top rows and without the extras
+        top, bottom, band_bottom = 0.09, hb, hb
+        extras, note, series, lastweek, period_week = (), "", "", None, False
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background
     accent = (("#" + accent),) * 2 if accent else _accent_for(img, on_light, theme in arts, seed)
@@ -2745,7 +2757,7 @@ def build(qs):
     ttl = int((midnight - now).total_seconds())
 
     draw = _render_clear if clear else render
-    if q.get("screen") == "home" and (layout != "context" or q.get("homepassage") != "1"):  # the passage is opt-in
+    if q.get("screen") == "home" and q.get("homepassage") != "1":  # the verse on the Home Screen is opt-in
         return draw("", "", home=True, **opts), ttl
 
     real, version, abbr = False, None, ""  # real: the real verse was fetched (not custom text or a fallback)
@@ -2792,9 +2804,10 @@ def build(qs):
         return {"date": today.isoformat(), "text": text, "ref": ref, "version": abbr,
                 "spoken": f"{text} {_spoken_ref(ref)}.", "line": opts.get("series", ""), "note": note}, ttl
 
-    if q.get("screen") == "home":  # In context: the whole passage, faint, behind the apps
-        ctx = _verse_context(anchor, version, passage, 4) if real else None
-        return draw(text, ref, home=True, **{**opts, "context": ctx or ("", "", "", "", "")}), ttl
+    if q.get("screen") == "home":  # the verse in the top rows; In context adds the verses around it
+        ctx = _verse_context(anchor, version, passage, 4) if real and layout == "context" else None
+        return draw(text, ref, home=True, home_rows=2 if q.get("homerows") == "2" else 3,
+                    **{**opts, "context": ctx}), ttl
     if q.get("fill") == "1" and size["w"] > size["h"] * 1.2:  # a Mac filled with scripture
         opts.update(fill=True, context=_verse_context(anchor, version, passage, 12) if real else ("", "", "", "", ""))
     elif layout == "context" and real:
@@ -2990,13 +3003,14 @@ SETTINGS = {
     "accent": lambda v: bool(HEX.match(v)),
     "bg": lambda v: bool(HEX.match(v)) or v == "none",
     "home": lambda v: v == "1",  # also set the Home Screen
-    "homepassage": lambda v: v == "1",
-    "fill": lambda v: v == "1",  # Mac: fill the desktop with the passage  # In context: the passage on the Home Screen too (off by default)
+    "homepassage": lambda v: v == "1",  # the verse on the Home Screen too, in its top rows (off by default)
+    "homerows": lambda v: v in ("2", "3"),  # how many rows of apps are kept clear for it
+    "fill": lambda v: v == "1",  # Mac: fill the desktop with the passage
     "night": lambda v: v == "1",  # switch to the night version in the evening
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
 LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "fill", "widgets", "top", "period", "season",
-              "verses", "plan", "cal", "note", "days", "homepassage", "fg", "accent", "bg"]
+              "verses", "plan", "cal", "note", "days", "homepassage", "homerows", "fg", "accent", "bg"]
 
 
 def _valid_tz(v):
@@ -3183,8 +3197,8 @@ def personal(wid, what, base, size=""):
         lock = links["night"] if links["night"] and _is_evening(settings) else links["lock"]
         return {"id": wid, "settings": settings, "lock": lock, "home": links["home"],
                 "night": links["night"], "link": f"{base}/w/{wid}", "edit": f"{base}/?edit={wid}"}
-    if what == "home":
-        return links["home"]
+    if what == "home":  # the night version's Home Screen too, so the pair matches after dark
+        return links["night"] + "&screen=home" if links["night"] and _is_evening(settings) else links["home"]
     return links["night"] if links["night"] and _is_evening(settings) else links["lock"]
 
 

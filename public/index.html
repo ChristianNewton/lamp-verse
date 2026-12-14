@@ -66,6 +66,16 @@
   .phone.laptop .clock, .phone.laptop .date, .phone.laptop .widgets { display: none; }
   .screen { position: relative; width: 100%; height: 100%; border-radius: 12% / 5.6%; overflow: hidden; background: var(--surface); }
   .screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* Home Screen preview: stand-in app icons in the rows below the verse, and a dock */
+  .apps { position: absolute; left: 7%; right: 7%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 9%;
+          row-gap: 4.2%; pointer-events: none; }
+  .apps i, .dock i { aspect-ratio: 1; border-radius: 24%; background: rgba(255, 255, 255, .34);
+                     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .dock { position: absolute; left: 4%; right: 4%; bottom: 2.4%; padding: 3.2% 4%; border-radius: 30px;
+          background: rgba(255, 255, 255, .14); display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 9%; }
+  .phone.home .clock, .phone.home .date, .phone.home .widgets { display: none; }
+  .phone:not(.home) .apps, .phone:not(.home) .dock { display: none; }
+  #screens { justify-content: center; margin-top: 14px; }
   #preview-next { opacity: 0; transition: opacity 280ms var(--ease); }
   #preview-next.in { opacity: 1; }
   .clock { position: absolute; top: 12.5%; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, .94);
@@ -320,8 +330,14 @@
           <div class="date" id="date"></div>
           <div class="clock" id="clock">9:41</div>
           <div class="widgets" id="widgets" hidden><i></i><i></i><i></i><i></i></div>
+          <div class="apps" id="apps"></div>
+          <div class="dock"><i></i><i></i><i></i><i></i></div>
           <div class="oops" id="oops" hidden>Today's verse couldn't load. Try again in a minute.</div>
         </div>
+      </div>
+      <div class="pills" id="screens" role="group" aria-label="Preview">
+        <button type="button" data-s="lock" aria-pressed="true">Lock Screen</button><button type="button" data-s="home"
+          aria-pressed="false">Home Screen</button>
       </div>
       <p class="status" aria-live="polite">
         <span id="updating" hidden>Updating…</span>
@@ -368,6 +384,10 @@
           <span class="label" id="layout-label">Layout</span>
           <div class="pills" id="layouts" role="group" aria-labelledby="layout-label"></div>
           <div class="under"><button class="link-btn" id="more-layouts" type="button" aria-expanded="false">More layouts</button></div>
+          <label class="switch-row" id="homepassage-group"><span>Verse on the Home Screen too<small>In the top rows, in this layout's style (In context adds the verses around it). Keep those rows empty: hold an icon, then drag it down</small></span><input type="checkbox" class="switch" id="homepassage-on"></label>
+          <div class="pills" id="homerows" role="group" aria-label="Rows kept empty for the verse" hidden>
+            <button type="button" data-r="3">Top 3 rows</button><button type="button" data-r="2">Top 2 rows</button>
+          </div>
         </div>
 
         <div class="field">
@@ -464,11 +484,6 @@
               <label class="color"><input type="color" id="accent" value="#ff5fa2"><span>Highlight</span></label>
               <label class="color" id="bg-field"><input type="color" id="bg" value="#141416"><span>Background</span></label>
             </div>
-          </div>
-
-          <div class="group" id="homepassage-group" hidden>
-            <h3>Home Screen</h3>
-            <label class="switch-row"><span>The whole passage<small>In context: the verses around today's in the top half, today's lit up. Keep your apps in the bottom rows (hold an icon, then drag it down)</small></span><input type="checkbox" class="switch" id="homepassage-on"></label>
           </div>
 
           <div class="group">
@@ -643,6 +658,8 @@
                       <li class="night-one" hidden><span>5</span><div>For the evening version, add one more: <b>Sunset</b>, <b>Run Immediately</b>, <b>Lamp</b></div></li>
                     </ol>
                     <p class="help home-hint" hidden></p>
+                    <p class="help" id="dims-tip" hidden>Verse on your Home Screen looks grey? In <b>Settings → Wallpaper</b>,
+                      turn off <b>Dark Appearance Dims Wallpaper</b>.</p>
                     <button class="btn-2" type="button" data-done="daily">I made the automation</button>
                     <button class="link-btn" type="button" data-back>Back a step</button>
                   </div>
@@ -805,6 +822,8 @@
   const smooth = () => (reduceMotion ? "auto" : "smooth");
 
   let theme = "dark";
+  let screen = "lock";  // which screen the preview shows
+  let homeRows = "3";   // rows of apps kept empty for the Home Screen verse
   let fill = false;  // Mac only: the Full page layout (fill=1); the phone keeps `layout`
   let place = "";  // Mac only: "" (Auto: the calmest part of the photo), left, center or right
   let layout = "classic";
@@ -1012,7 +1031,10 @@
     const cal = opts.cal || [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
     if (cal.length) p.set("cal", cal.join(","));
     if ($("note").value.trim()) p.set("note", $("note").value.trim());
-    if ((opts.layout || layout) === "context" && $("homepassage-on").checked) p.set("homepassage", "1");
+    if ($("homepassage-on").checked) {
+      p.set("homepassage", "1");
+      if (homeRows === "2") p.set("homerows", "2");
+    }
     const days = daysValue();
     if (days) p.set("days", days);
     if (opts.mode) p.set("mode", opts.mode);
@@ -1057,7 +1079,19 @@
   }
 
   function update() {
-    $("homepassage-group").hidden = layout !== "context";
+    const hasHome = device() !== "mac";  // a Mac has only the desktop
+    $("homepassage-group").hidden = !hasHome;
+    $("homerows").hidden = !hasHome || !$("homepassage-on").checked;
+    document.querySelectorAll("#homerows button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === homeRows));
+    $("dims-tip").hidden = !$("homepassage-on").checked;
+    $("screens").hidden = !hasHome;
+    if (!hasHome) screen = "lock";
+    document.querySelectorAll("#screens button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === screen));
+    $("phone").classList.toggle("home", screen === "home");
+    // stand-in apps start below the rows kept empty (all rows when there's no verse)
+    const rows = !$("homepassage-on").checked ? 6 : homeRows === "2" ? 4 : 3;
+    $("apps").innerHTML = "<i></i>".repeat(rows * 4);
+    $("apps").style.top = ({ 6: "9.6%", 4: "33%", 3: "44.6%" })[rows];
     document.querySelectorAll(".swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.theme === theme));
     const mac = device() === "mac";
     document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed",
@@ -1088,7 +1122,7 @@
     // iOS tints the clock to suit the wallpaper: dark on light styles, white otherwise
     const ink = $("colors-on").checked && colors.fg && !PLAIN.includes(theme) ? "#fff" : (THEMES[theme] || ["", "#fff"])[1];
     for (const id of ["clock", "date", "widgets"]) $(id).style.color = ink;
-    showPreview(url);
+    showPreview(screen === "home" ? link({ screen: "home" }) : url);
     const [w, h] = $("model").value.split("x");
     // an iPad shows the middle of its square picture, upright
     $("phone").style.aspectRatio = device() === "ipad" ? "3 / 4" : `${w} / ${h}`;
@@ -1126,6 +1160,8 @@
     modelChanged(pick === detectedOpt[k]);
   }));
   for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
+  document.querySelectorAll("#screens button").forEach(b => (b.onclick = () => { screen = b.dataset.s; update(); }));
+  document.querySelectorAll("#homerows button").forEach(b => (b.onclick = () => { homeRows = b.dataset.r; update(); }));
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   let typing;
   for (const id of ["own", "note"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
@@ -1273,6 +1309,7 @@
     fill = st.fill === "1";
     $("week-on").checked = st.period === "week";
     $("homepassage-on").checked = st.homepassage === "1";
+    homeRows = st.homerows === "2" ? "2" : "3";
     $("season-on").checked = st.season === "1";
     if (st.verses) { $("source").value = "own"; $("own").value = st.verses; }
     else $("source").value = [...$("source").options].some(o => o.value === st.plan) ? st.plan : "";
