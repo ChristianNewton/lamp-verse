@@ -231,6 +231,10 @@
   .btn-2.done { color: var(--ok); }
 
   /* setup checklist */
+  .check { margin: 14px 0 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
+  .check b { color: var(--ink); font-weight: 600; } .check .ok { color: var(--ok); }
+  .check details { margin-top: 6px; } .check summary { cursor: pointer; color: var(--ink); }
+  .check ul { margin: 6px 0 0; padding-left: 20px; } .check li { margin: 4px 0; }
   .progress { font: 500 15px var(--sans); color: var(--muted); margin: 8px 0 24px; }
   .checklist { list-style: none; margin: 0; padding: 0; counter-reset: step; }
   .checklist > li { position: relative; padding: 0 0 24px 44px; counter-increment: step; }
@@ -606,6 +610,7 @@
         <!-- after setup: the returning view -->
         <div class="set" id="set-view" hidden>
           <p>Tomorrow's verse arrives on its own each morning. Change your look above any time; there's nothing to redo on your phone.</p>
+          <div class="check" data-check hidden aria-live="polite"></div>
           <p class="help home-hint" hidden></p>
           <div class="under">
             <button class="link-btn" id="redo-setup" type="button">Setting up a new phone?</button>
@@ -669,6 +674,7 @@
                     <p>Lamp changes whichever Lock Screen is showing when it runs, so keep the Lamp one selected.
                       If iPhone says <b>Unable to set wallpaper photo</b>, the Lock Screen showing isn't a photo:
                       <button class="link-btn inline" type="button" id="redo-wall">redo step 1</button>, then run it again.</p>
+                    <div class="check" data-check data-wait hidden aria-live="polite"></div>
                     <button class="btn-2" type="button" data-done="run">The verse is on my Lock Screen</button>
                     <button class="link-btn" type="button" data-back>Back a step</button>
                   </div>
@@ -711,7 +717,8 @@
                   <b>Image from file</b>, that same file, <b>Lock Screen</b>. For the Home Screen too, repeat both actions
                   with your link followed by <code>/home</code>.</p></div></li>
                 <li><h3>Test it</h3><div class="body"><p>Name the macro <b>Lamp</b>, save, and tap <b>Test macro</b>. Allow
-                  the permissions it asks for. Tasker works the same way.</p></div></li>
+                  the permissions it asks for. Tasker works the same way.</p>
+                  <div class="check" data-check data-wait hidden aria-live="polite"></div></div></li>
               </ol>
               <p class="help home-hint" hidden></p>
             </div>
@@ -728,7 +735,8 @@
                   <div class="url"><textarea id="mac-script" readonly rows="5" spellcheck="false"></textarea>
                     <button class="btn-2" type="button" data-copy="mac-script">Copy</button></div></div></li>
                 <li><h3>Run it once</h3><div class="body"><p>Click <b>▶</b>. Allow Shortcuts to control
-                  <b>System Events</b> when your Mac asks. Your desktop now shows today's verse.</p></div></li>
+                  <b>System Events</b> when your Mac asks. Your desktop now shows today's verse.</p>
+                  <div class="check" data-check data-wait hidden aria-live="polite"></div></div></li>
                 <li><h3>Make it daily</h3><div class="body"><p>Click <b>Automation</b> in the sidebar, then <b>+</b> →
                   <b>Time of Day</b>: 6:00 AM, Daily, <b>Run Immediately</b>, and choose <b>Lamp</b>. This needs macOS
                   Tahoe; on older Macs, run Lamp when you'd like the new verse.</p></div></li>
@@ -1574,7 +1582,63 @@
     if (wid) { $("my-link").value = myLink(); $("edit-link").href = `/?edit=${wid}`; }
     if (SHORTCUT_URL) $("run-lamp").href = runUrl(wid ? myLink() : $("url").value);
     homeHint(!upd && (finished || current === "daily" || isAndroid()));
+    setupCheck();
   }
+
+  // Setup check: when this saved link was last fetched, per screen (/seen.json). Lamp's own previews
+  // aren't recorded, so a time here means the phone itself pulled it.
+  const checkTips = () => device() === "mac" ? `<details><summary>Why it might not have run</summary><ul>
+    <li>In <b>Shortcuts → Automation</b>, check the Lamp automation is on and set to <b>Run Immediately</b> (macOS Tahoe or later).</li>
+    <li>Open the Lamp Shortcut and click <b>▶</b>. If it shows an error, that's the step to fix.</li>
+    <li>Your Mac needs to be awake and online at that time.</li></ul></details>` : isAndroid() ? `<details><summary>Why it might not have run</summary><ul>
+    <li>In MacroDroid, check the Lamp macro is turned on, then tap <b>Test macro</b>.</li>
+    <li>Android may pause apps to save battery: in <b>Settings → Apps → MacroDroid → Battery</b>, choose <b>Unrestricted</b>.</li>
+    <li>Your phone needs an internet connection at the time the macro runs.</li></ul></details>` : CHECK_TIPS;
+  const CHECK_TIPS = `<details><summary>Why it might not have run</summary><ul>
+    <li>In <b>Shortcuts → Automation</b>, check the Lamp automation is still on and set to <b>Run Immediately</b>.</li>
+    <li>Run <b>Lamp</b> once by hand in Shortcuts. If it shows an error, that's the step to fix.</li>
+    <li>Keep the Lamp Lock Screen selected: Lamp changes whichever one is showing.</li>
+    <li>Your phone needs an internet connection at the time the automation runs.</li></ul></details>`;
+  let checkTimer, checkAt = 0, checkSince = Date.now();
+  async function setupCheck(force) {
+    const els = [...document.querySelectorAll("[data-check]")];
+    const shown = els.filter(e => e.parentElement.offsetParent);
+    if (!wid || !personalOn || !shown.length) { clearTimeout(checkTimer); els.forEach(e => (e.hidden = true)); return; }
+    if (!force && Date.now() - checkAt < 3000) return;  // a quick re-render: the timer already set keeps going
+    clearTimeout(checkTimer);
+    checkAt = Date.now();
+    let seen = {};
+    try { seen = (await (await fetch(`/seen.json?id=${wid}`, { cache: "no-store" })).json()).seen || {}; } catch { return; }
+    const t = (k) => (seen[k] ? new Date(seen[k]) : null);
+    const main = ["lock screen", "ipad", "mac", "data"].map(k => [k, t(k)]).filter(x => x[1]).sort((a, b) => b[1] - a[1])[0];
+    const home = t("home screen");
+    const time = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const today = (d) => d && d.toDateString() === new Date().toDateString();
+    const when = (d) => today(d) ? `today at ${time(d)}` :
+      `${d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })} at ${time(d)}`;
+    const dev = main ? ({ mac: "Mac", ipad: "iPad" }[main[0]] || "phone") : "phone";
+    let html, waiting = false;
+    if (main && today(main[1])) {
+      html = `<span class="ok">✓</span> <b>Your ${dev} got today's verse at ${time(main[1])}.</b>` +
+        (today(home) ? " The Home Screen too." : "");
+    } else if (main) {
+      html = `Your ${dev} last got a verse ${when(main[1])}. Nothing yet today.` + (new Date().getHours() >= 10 ? checkTips() : "");
+      waiting = true;
+    } else {
+      html = `Lamp hasn't heard from your ${device() === "mac" ? "Mac" : "phone"} yet. Run Lamp once and this will say when it arrived.` + checkTips();
+      waiting = true;
+    }
+    for (const e of els) {
+      e.hidden = !shown.includes(e);
+      const wait = e.hasAttribute("data-wait") && waiting;
+      const out = wait ? `Waiting for your ${device() === "mac" ? "Mac" : "phone"}…`+" This updates on its own once Lamp runs." : html;
+      if (e.dataset.last !== out) { e.innerHTML = out; e.dataset.last = out; }
+    }
+    // while someone is on the "Run it once" step, keep watching for a while
+    if (waiting && shown.some(e => e.hasAttribute("data-wait")) && Date.now() - checkSince < 15 * 60e3)
+      checkTimer = setTimeout(() => setupCheck(true), 5000);
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkSince = Date.now(); setupCheck(true); } });
 
   // A Shortcut can't tell a tap from the morning automation, so it can't open this page. Instead: a Home
   // Screen icon for this page. iOS saves the address bar's URL (no manifest), and a Home Screen web app has

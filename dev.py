@@ -80,6 +80,9 @@ class Dev(SimpleHTTPRequestHandler):
         if u.path == "/status.json":  # same rewrite as vercel.json
             self.path = "/api/wallpaper?status=1&" + u.query
             return wallpaper.handler.do_GET(self)
+        if u.path == "/seen.json":  # same rewrite as vercel.json
+            self.path = "/api/wallpaper?seen=1&" + u.query
+            return wallpaper.handler.do_GET(self)
         if u.path == "/stats.json":  # same rewrite as vercel.json
             self.path = "/api/wallpaper?stats=1&" + u.query
             return wallpaper.handler.do_GET(self)

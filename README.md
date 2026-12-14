@@ -133,6 +133,7 @@ as before.
 | `/w/<id>/<W>x<H>` | the same look at another size, for an iPad (`2752x2752`: square, so it fits when the iPad turns) or a Mac (`3024x1964`); `/w/<id>/<W>x<H>/home` too. Wide and square pictures set the verse in a phone-shaped column; on a Mac, `place=left`, `center` or `right` sets where, and without it Lamp picks the calmest part of the photo |
 | `/w/<id>.json` | the saved settings and links (the page uses this to edit) |
 | `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
+| `/seen.json?id=` | when each screen (Lock Screen, Home Screen, iPad, Mac) last fetched a saved link, for the site's setup check; Lamp's own previews aren't recorded, kept 60 days |
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
 | `POST /photo` | an uploaded photo (the page shrinks it first) → `{"id"}`; used as `theme=photo&photo=<id>` |
 
@@ -234,6 +235,12 @@ A plain page at `/link.html` (linked only in the site's footer) builds a fixed p
 preview, and starts from any Lamp link pasted into it (`/verse.png?…`, `/today.json?…` or a saved `/w/<id>`):
 `/link.html?from=<link>` opens with one loaded. It also takes a chosen verse or plan, and calendars (saved
 privately under an id of their own, like the site does), and can download today's picture.
+
+### Setup check
+
+After setup, and on the "Run it once" step, the site shows when the device last fetched the saved link
+("Your phone got today's verse at 6:02 AM"), read from `/seen.json`. On the "Run it once" step it updates on its own
+for 15 minutes while it waits. If nothing has arrived today by 10 AM, it lists the usual reasons the automation didn't run.
 
 ### Stats
 

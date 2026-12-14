@@ -235,9 +235,26 @@ def count_pull(wid, what, size, headers):
         if what != "home":  # one tally per morning, not one per screen
             cmds += _tally(load_settings(wid), day)
         keys = {c[1] for c in cmds}
-        _redis_pipe(cmds + [("EXPIRE", k, STATS_DAYS * 86400) for k in keys])
+        now = datetime.now(ZoneInfo(DEFAULT_TZ)).isoformat(timespec="seconds")
+        _redis_pipe(cmds + [("EXPIRE", k, STATS_DAYS * 86400) for k in keys]
+                    + [("HSET", f"seen:{wid}", kind, now), ("EXPIRE", f"seen:{wid}", SEEN_DAYS * 86400)])
     except Exception as e:  # noqa: BLE001  counting never gets in the way of a wallpaper
         print("lamp: count failed:", repr(e))
+
+
+SEEN_DAYS = 60  # how long a saved link remembers when each screen last fetched it
+
+
+def seen(wid):
+    """/seen.json?id=: when each screen last fetched this saved link, for the site's setup check."""
+    if not ID_RE.match(wid or "") or not storage_enabled():
+        return {"seen": {}}
+    try:
+        flat = _redis_pipe([("HGETALL", f"seen:{wid}")])[0] or []
+    except Exception as e:  # noqa: BLE001
+        print("lamp: seen failed:", repr(e))
+        flat = []
+    return {"seen": dict(zip(flat[::2], flat[1::2])), "now": datetime.now(ZoneInfo(DEFAULT_TZ)).isoformat(timespec="seconds")}
 
 
 def count_static(qs, headers):
@@ -249,7 +266,7 @@ def count_static(qs, headers):
         day = _stat_day()
         norm = urllib.parse.urlencode(sorted((k, v) for k, v in q.items() if k not in ("rv", "date", "_data")))
         link = f"{zlib.crc32(norm.encode()):08x}"
-        w, h = _num(q.get("w"), 1206, 600, 3456), _num(q.get("h"), 2622, 1000, 3200)
+        w, h = _num(q.get("w"), 1206, 400, 3456), _num(q.get("h"), 2622, 400, 3200)
         kind = "home screen" if q.get("screen") == "home" else ""
         cmds = [("INCR", f"st:{day}:static"), ("SADD", f"st:{day}:slinks", link),
                 ("HINCRBY", f"st:{day}:skind", "transparent" if q.get("bg") == "none" else
@@ -3536,7 +3553,7 @@ def build(qs):
 
     # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
     top = _num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float)
-    size = dict(w=_num(q.get("w"), 1206, 600, 3456), h=_num(q.get("h"), 2622, 1000, 3200), top=top)
+    size = dict(w=_num(q.get("w"), 1206, 400, 3456), h=_num(q.get("h"), 2622, 400, 3200), top=top)
     if size["w"] > size["h"]:  # Mac desktop: centered, clear of the menu bar and Dock
         size.update(top=_num(q.get("top"), 0.22, 0.1, 0.55, float), bottom=0.80, band_bottom=0.84)
     if q.get("format") == "story":  # for sharing: Instagram/Facebook story size, no clock to clear
@@ -3799,10 +3816,12 @@ def _redis(*cmd):
             db[key] = str(cmd[2])
         elif op == "INCR":
             db[key] = str(int(db.get(key, "0")) + 1)
-        elif op in ("SADD", "HINCRBY"):
+        elif op in ("SADD", "HINCRBY", "HSET"):
             v = json.loads(db.get(key) or ("[]" if op == "SADD" else "{}"))
             if op == "SADD":
                 v = sorted(set(v) | {str(x) for x in cmd[2:]})
+            elif op == "HSET":
+                v[str(cmd[2])] = str(cmd[3])
             else:
                 v[str(cmd[2])] = v.get(str(cmd[2]), 0) + int(cmd[3])
             db[key] = json.dumps(v)
@@ -4369,7 +4388,7 @@ class handler(BaseHTTPRequestHandler):
                 data["image"] = f"{base}/w/{wid}" if wid else f"{base}/verse.png?" + urllib.parse.urlencode(img)
                 return self._send(200, json.dumps(data).encode(), "application/json",
                                   f"public, max-age=300, s-maxage={max(60, ttl)}")
-            if "versions" in qs or "status" in qs or "themes" in qs or "history" in qs or "verse" in qs or "stats" in qs:
+            if "versions" in qs or "status" in qs or "themes" in qs or "history" in qs or "verse" in qs or "stats" in qs or "seen" in qs:
                 if "_data" in qs:
                     data, cache = json.loads(qs["_data"][0]), "no-store"
                 elif "verse" in qs:  # /verse.json -> one day's verse, cached by the CDN for a year
@@ -4387,6 +4406,8 @@ class handler(BaseHTTPRequestHandler):
                     if key and qs.get("key", [""])[0] != key:
                         return self._send(403, b'{"error": "add ?key="}', "application/json")
                     data, cache = stats(qs.get("days", ["30"])[0] if qs.get("days", [""])[0].isdigit() else 30), "no-store"
+                elif "seen" in qs:  # /seen.json?id= -> when this saved link was last pulled, per screen
+                    data, cache = seen(qs.get("id", [""])[0]), "no-store"
                 elif "status" in qs:  # /status.json -> setup check, never cached
                     # ?health=1: just the quick health record, for /health.html (no API calls)
                     data, cache = (health() if "health" in qs else status(full="full" in qs)), "no-store"

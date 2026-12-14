@@ -10,6 +10,10 @@
       "destination": "/api/wallpaper?versions=1"
     },
     {
+      "source": "/seen.json",
+      "destination": "/api/wallpaper?seen=1"
+    },
+    {
       "source": "/stats.json",
       "destination": "/api/wallpaper?stats=1"
     },
