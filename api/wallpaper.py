@@ -1549,9 +1549,10 @@ def _flow(dr, segs, reg, bold, sp, avail):
     return lines
 
 
-def _home_passage(img, text, ctx, color):
-    """The In context Home Screen: the verses around today's set as one faint page behind the app icons,
-    today's verse a little brighter, so the Lock Screen's verse sits in its passage."""
+def _home_passage(img, text, ref, ctx, color):
+    """In context's Home Screen (homepassage=1): the passage set in the top rows, where the visitor leaves the
+    Home Screen empty (iOS 18 lets apps sit anywhere), so app icons only ever sit on the plain softened photo.
+    Today's verse is crisp and bright; the verses around it faint and softly out of focus."""
     w, h = img.size
     before, bnum, after, anum, cnum = (tuple(ctx) + ("",) * 5)[:5]
     left, width = w * 0.08, w * 0.84
@@ -1559,10 +1560,14 @@ def _home_passage(img, text, ctx, color):
         width = min(width, h * 0.62)
         left = (w - width) / 2
     dr = ImageDraw.Draw(img)
+    bw, aw = before.split(), after.split()
 
     def segs(nb, na):
-        bw, aw = before.split(), after.split()
         b, a = bw[len(bw) - nb:] if nb else [], aw[:na]
+        if b and nb < len(bw):
+            b = ["…" + b[0]] + b[1:]
+        if a and na < len(aw):
+            a = a[:-1] + [a[-1].rstrip(",;:") + "…"]
         out = [(bnum, True, True, False)] if b and bnum and nb == len(bw) else []
         out += [(x, True, False, False) for x in b]
         out += [(cnum.replace("-", "–"), False, True, True)] if cnum else []
@@ -1570,28 +1575,31 @@ def _home_passage(img, text, ctx, color):
         out += [(anum, True, True, False)] if a and anum else []
         return out + [(x, True, False, False) for x in a]
 
-    nb, na = len(before.split()), len(after.split())
-    # under the status bar, and ending above the page dots and the dock (the bottom fifth on iPhone and iPad)
-    top, room = h * 0.11, h * (0.79 - 0.11)
-    for size in range(int(w * 0.055), 13, -1):
+    nb, na = len(bw), len(aw)
+    # under the status bar, down to about the third row of apps; the rows below stay clear for icons
+    top, room = h * 0.075, h * (0.40 if w < h * 0.8 else 0.36) - h * 0.075
+    for size in range(int(w * 0.052), int(w * 0.036) - 1, -1):
         reg, bold = _font("verse", size, "Regular"), _font("verse", int(size * 0.64), "Bold")
-        lh, sp = int(size * 1.45), dr.textlength(" ", font=reg)
+        lh, sp = int(size * 1.42), dr.textlength(" ", font=reg)
         lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width))
         if len(lines) * lh <= room:
             break
-    while len(lines) * lh > room and (nb or na):  # still too long at the smallest size: trim the ends
+    while len(lines) * lh > room and (nb or na):  # trim the neighbours from the far ends
         nb, na = (nb - 1, na) if nb >= na and nb else (nb, na - 1)
         lines = _flow(dr, segs(nb, na), reg, bold, sp, lambda i: (0.0, width))
-    # today's verse crisp and lit; the rest of the passage faint and softly out of focus around it
+    if len(lines) * lh > room:  # today's verse alone is long: let it run a little lower rather than shrink
+        room = len(lines) * lh
     faint, lit = Image.new("L", (w, h), 0), Image.new("L", (w, h), 0)
     fd, ld = ImageDraw.Draw(faint), ImageDraw.Draw(lit)
-    y0 = top + (room - len(lines) * lh) / 2
+    y0 = top
     for i, line in enumerate(lines):
         for (word, _f, isb, hot), x, wd in line:
             f = bold if isb else reg
             (ld if hot else fd).text((left + x, y0 + i * lh + (size * 0.1 if isb else 0)), word, font=f,
-                                     fill=235 if hot else 95)
-    faint = faint.filter(ImageFilter.GaussianBlur(max(1.5, size * 0.09)))
+                                     fill=240 if hot else 95)
+    rf = _font("verse", max(12, int(size * 0.6)), "Bold")
+    ld.text((left, y0 + len(lines) * lh + lh * 0.25), ref.upper(), font=rf, fill=150)
+    faint = faint.filter(ImageFilter.GaussianBlur(max(1.5, size * 0.08)))
     img.paste(Image.new("RGB", (w, h), color), (0, 0), ImageChops.lighter(faint, lit))
 
 
@@ -1875,7 +1883,7 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
             img = img.filter(ImageFilter.GaussianBlur(w / 40))
             img = Image.blend(img, Image.new("RGB", (w, h), "#000000"), 0.22)
         if context is not None and text:  # In context: the whole passage, faint, behind the apps
-            _home_passage(img, text, context, fg_c)
+            _home_passage(img, text, ref, context, fg_c)
         return _encode(img, theme in arts)
 
     on_light = sum(_hex(fg_c)) < 380  # dark text means a light background

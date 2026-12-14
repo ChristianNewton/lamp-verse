@@ -387,7 +387,6 @@
             <button type="button" data-p="">Auto</button><button type="button" data-p="left">Left</button><button
               type="button" data-p="center">Center</button><button type="button" data-p="right">Right</button>
           </div>
-          <label class="switch-row"><span>Fill the screen with scripture<small>The whole passage across your desktop, today's verse lit</small></span><input type="checkbox" class="switch" id="fill-on"></label>
         </div>
 
         <div class="field" id="version-field" hidden>
@@ -469,7 +468,7 @@
 
           <div class="group" id="homepassage-group" hidden>
             <h3>Home Screen</h3>
-            <label class="switch-row"><span>The whole passage<small>In context: the verses around today's, faint behind your apps, today's lit up</small></span><input type="checkbox" class="switch" id="homepassage-on"></label>
+            <label class="switch-row"><span>The whole passage<small>In context: the verses around today's in the top half, today's lit up. Keep your apps in the bottom rows (hold an icon, then drag it down)</small></span><input type="checkbox" class="switch" id="homepassage-on"></label>
           </div>
 
           <div class="group">
@@ -806,6 +805,7 @@
   const smooth = () => (reduceMotion ? "auto" : "smooth");
 
   let theme = "dark";
+  let fill = false;  // Mac only: the Full page layout (fill=1); the phone keeps `layout`
   let place = "";  // Mac only: "" (Auto: the calmest part of the photo), left, center or right
   let layout = "classic";
   // Personal links: settings saved on the server under a random id; the phone only knows /w/<id>.
@@ -927,10 +927,17 @@
     update();
   }).catch(() => {});
 
+  {  // Mac only: the whole passage across the desktop. The phone keeps its own layout underneath.
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = "Full page"; b.dataset.l = "fill"; b.className = "mac-only";
+    b.title = "The whole passage across your desktop, today's verse lit";
+    b.onclick = () => { fill = true; update(); };
+    $("layouts").appendChild(b);
+  }
   for (const [key, name] of Object.entries(LAYOUTS)) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = name; b.dataset.l = key;
-    b.onclick = () => { layout = key; update(); };
+    b.onclick = () => { layout = key; fill = false; update(); };
     if (!BASIC_LAYOUTS.includes(key)) { b.classList.add("extra"); b.hidden = true; }
     $("layouts").appendChild(b);
   }
@@ -992,7 +999,7 @@
     if ($("font").value) p.set("font", $("font").value);
     if ($("textsize").value) p.set("textsize", $("textsize").value);
     if (place) p.set("place", place);
-    if ($("fill-on").checked) p.set("fill", "1");
+    if (fill) p.set("fill", "1");
     if ($("widgets-on").checked) p.set("widgets", "1");
     // Android lock screen clocks sit lower and bigger than iPhone's
     else if (isAndroid()) p.set("top", "0.36");
@@ -1052,7 +1059,10 @@
   function update() {
     $("homepassage-group").hidden = layout !== "context";
     document.querySelectorAll(".swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.theme === theme));
-    document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed", b.dataset.l === layout));
+    const mac = device() === "mac";
+    document.querySelectorAll("#layouts button").forEach(b => b.setAttribute("aria-pressed",
+      mac && fill ? b.dataset.l === "fill" : b.dataset.l === layout));
+    document.querySelector("#layouts .mac-only").hidden = !mac;
     document.querySelectorAll("#versions button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === $("version").value));
     document.querySelectorAll("#places button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === place));
     const calOn = [...document.querySelectorAll("[data-cal]:checked")].map(c => c.dataset.cal);
@@ -1115,7 +1125,7 @@
     pick.selected = true;
     modelChanged(pick === detectedOpt[k]);
   }));
-  for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on", "fill-on"]) $(id).onchange = update;
+  for (const id of ["version", "widgets-on", "tz", "week-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
   document.querySelectorAll("[data-cal]").forEach(c => (c.onchange = update));
   let typing;
   for (const id of ["own", "note"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(update, 600); };
@@ -1260,7 +1270,7 @@
     $("font").value = st.font || "";
     $("textsize").value = st.textsize || "";
     place = st.place || "";
-    $("fill-on").checked = st.fill === "1";
+    fill = st.fill === "1";
     $("week-on").checked = st.period === "week";
     $("homepassage-on").checked = st.homepassage === "1";
     $("season-on").checked = st.season === "1";
