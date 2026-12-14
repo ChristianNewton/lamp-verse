@@ -40,7 +40,7 @@ YouVersion directly (set `LAMP_HOST=http://127.0.0.1:8000` to exercise the CDN p
 ## URL options
 | param | default | notes |
 |---|---|---|
-| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic), `statement` (huge left-aligned serif, reference curved around it), `sideways` (key phrase running up the left edge), `lettered` (key phrase in slanted brush script with a swash), `orbit` (key phrase inside a tilted ring with sparkles), `keyword` (verse small, one word huge beneath), `quiet` (small, left-aligned, low), `editorial` (reference over a short rule, verse in a larger left-aligned serif), `collage` (every line a different size and typeface, small linking words turned sideways, key phrase huge), `random` (a different one each day, never the same two days running) |
+| `layout` | `classic` | `classic`, `framed` (spaced capitals in a gradient frame, key phrase in brush lettering), `bold` (stacked lines that fill the width), `elegant` (key phrase in large italic), `statement` (huge left-aligned serif, reference curved around it), `sideways` (key phrase running up the left edge), `lettered` (key phrase in slanted brush script with a swash), `orbit` (key phrase inside a tilted ring with sparkles), `keyword` (verse small, one word huge beneath), `quiet` (small, left-aligned, low), `editorial` (reference over a short rule, verse in a larger left-aligned serif), `collage` (every line a different size and typeface, small linking words turned sideways, key phrase huge), `context` (the verses before and after shown faint, today's verse bright with verse numbers, key phrase highlighted like a marker; not part of `random`), `random` (a different one each day, never the same two days running) |
 | `font` | serif (Lora) | `sans` (Montserrat) or `italic` (Playfair Display Italic) |
 | `textsize` | normal | `small` or `large` (large grows the verse only as far as it still fits) |
 | `theme` | `dark` | plain: `dark`, `light`, `sepia`, `night`. Art (redrawn daily, served as JPEG): `dawn`, `alpine`, `starlight`, `ocean`, `aurora`, `linen`, `marble`. Seasonal: `advent` (a candle is lit each Sunday), `christmas`, `lent`, `easter`. Photos (the styles the site offers): every image in `backgrounds/` or one of its group folders (`backgrounds/water/lake.jpg`) becomes a style named after its file (e.g. `ridges`, `curve`), so file names must be unique; the folder is the section it shows under in the site's "All styles" grid; drop in more to add styles, and credit them in `backgrounds/CREDITS.md`. The drawn art styles still work for old links but the site no longer offers them. `random`: plain and photo styles in a shuffled order, one a day, never the same two days running. The accent color (key phrases in Framed, Sideways, Orbit, Collage…) comes from the photo's own colors; plain styles rotate through five accents by day |
@@ -68,7 +68,7 @@ Create an app at https://platform.youversion.com, copy the app key, and accept t
 translations you want to offer.
 
 ### Translations
-By default Lamp offers NIV (the default), CSB and KJV, in that order, and **hides any your key can't use**.
+By default Lamp offers NIV (the default), KJV, CSB, NASB 2020, AMP, BSB and NIrV, in that order, and **hides any your key can't use** (the translation picker only appears when at least two are usable).
 They're matched **by abbreviation** against the English Bibles your key is licensed for, so each one
 appears on its own once you accept its license in the YouVersion portal, whatever its API id is. If the
 licensed list can't be read, the best-known ids are tried (NIV 111, KJV 1, CSB 1713).
@@ -102,7 +102,7 @@ environment variable, redeploy so it takes effect.
 | env var | required | |
 |---|---|---|
 | `YVP_APP_KEY` | yes | YouVersion app key |
-| `LAMP_VERSIONS` | no | comma-separated abbreviations or Bible ids; default `NIV,CSB,KJV` |
+| `LAMP_VERSIONS` | no | comma-separated abbreviations or Bible ids; default `NIV,KJV,CSB,2692,AMP,BSB,NIrV` (2692 = NASB 2020) |
 | `CRON_SECRET` | no | if set, `/warm` only runs for Vercel's cron |
 | `LAMP_ALLOW_TEXT` | no | `1` enables `?text=&ref=` for testing. Leave it off in production |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | no | set by Upstash for Redis; turns on personal links (see 4) |

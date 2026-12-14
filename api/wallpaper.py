@@ -1527,10 +1527,92 @@ def _lay_collage(dr, text, ref, w, box):
     return ops, block_h, rs
 
 
+def _lay_context(dr, text, ref, w, box):
+    """Like a sermon slide: the verse before and after, faint, today's bright with inline verse
+    numbers, and its key phrase in a marker box. Without neighbours it is just the verse."""
+    ctx = getattr(_font_swap, "context", None) or ("", "", "", "", "")
+    before, bnum, after, anum, cnum = (list(ctx) + [""] * 5)[:5]
+    H, left, width = box[3] - box[1], w * 0.10, w * 0.80
+    bw = before.split()
+    if len(bw) > 22:
+        bw = ["…"] + bw[-22:]
+    aw = after.split()
+    if len(aw) > 18:
+        aw = aw[:18]
+    if aw and len(after.split()) > len(aw):
+        aw[-1] += "…"
+    _, phrase, _ = _emphasis(text)
+    pw = {_bare(x) for x in phrase.split()} if phrase and len(phrase) < len(text.strip()) - 1 else set()
+    # the words of the featured phrase, matched in order so a repeated word elsewhere isn't boxed
+    vw = text.split()
+    hot = [False] * len(vw)
+    if pw:
+        pl = [_bare(x) for x in phrase.split()]
+        for i in range(len(vw) - len(pl) + 1):
+            if [_bare(x) for x in vw[i:i + len(pl)]] == pl:
+                hot[i:i + len(pl)] = [True] * len(pl)
+                break
+    segs = []  # (word, faint, bold, hot)
+    if bnum and bw:
+        segs.append((bnum, True, True, False))
+    segs += [(x, True, False, False) for x in bw]
+    if cnum and (bw or aw):
+        segs.append((cnum, False, True, False))
+    segs += [(x, False, False, h) for x, h in zip(vw, hot)]
+    if anum and aw:
+        segs.append((anum, True, True, False))
+    segs += [(x, True, False, False) for x in aw]
+
+    for s in range(int(w * 0.062), 15, -1):
+        reg, bold = _font("verse", s, "Regular"), _font("verse", int(s * 0.8), "Bold")
+        lh, sp = int(s * 1.32), dr.textlength(" ", font=reg)
+        lines, cur, x = [], [], 0.0
+        for seg in segs:
+            f = bold if seg[2] else reg
+            wd = dr.textlength(seg[0], font=f)
+            if cur and x + wd > width:
+                lines.append(cur)
+                cur, x = [], 0.0
+            cur.append((seg, x, wd))
+            x += wd + sp
+        lines.append(cur)
+        rs, gap = max(16, int(s * 0.62)), int(s * 1.1)
+        block = lh * len(lines) + gap + rs
+        if block <= H:
+            break
+    ops, pad = [], int(s * 0.12)
+    for li, line in enumerate(lines):
+        y = li * lh
+        # the marker: one box per run of featured words on this line, drawn before any knocked-out word
+        run = None
+        for (word, faint, isb, hotw), x, wd in line + [(("", False, False, False), 0, 0)]:
+            if hotw:
+                run = [run[0] if run else x, x + wd]
+            elif run:
+                ops.append({"k": "bar", "fill": "accent", "r": int(s * 0.08),
+                            "box": (left + run[0] - pad, y + int(s * 0.1), left + run[1] + pad, y + lh - int(s * 0.04))})
+                run = None
+        for (word, faint, isb, hotw), x, wd in line:
+            f = bold if isb else reg
+            fy = y + (int(s * 0.1) if isb else 0)
+            if hotw:
+                ops.append({"k": "text", "y": fy, "s": word, "font": f, "fill": "accent", "tr": 0, "x": left + x, "a": 0})
+                continue
+            op = {"k": "text", "y": fy, "s": word, "font": f, "fill": "sub" if faint else "main", "tr": 0, "x": left + x}
+            if faint:
+                op["a"] = 100
+            ops.append(op)
+    ry = lh * len(lines) + gap
+    rf = _font("verse", rs, "Regular")
+    ops.append({"k": "text", "y": ry, "s": ref, "font": rf, "fill": "main", "tr": 0,
+                "x": w * 0.90 - _tw(dr, ref, rf)})
+    return ops, block, s
+
+
 LAYOUTS = {"classic": _lay_classic, "framed": _lay_framed, "bold": _lay_bold, "elegant": _lay_elegant,
            "statement": _lay_statement, "sideways": _lay_sideways, "lettered": _lay_lettered,
            "orbit": _lay_orbit, "keyword": _lay_keyword, "quiet": _lay_quiet, "editorial": _lay_editorial,
-           "collage": _lay_collage}
+           "collage": _lay_collage, "context": _lay_context}
 
 
 def _hgradient(w, h, c1, c2):
@@ -1617,7 +1699,8 @@ def _draw_ops(masks, ops, oy):
         elif k == "bar":
             bx0, by0, bx1, by1 = op["box"]
             if bx1 > bx0:
-                d.rounded_rectangle([bx0, oy + by0, bx1, oy + by1], radius=(by1 - by0) / 2, fill=op.get("a", 255))
+                d.rounded_rectangle([bx0, oy + by0, bx1, oy + by1], radius=op.get("r", (by1 - by0) / 2),
+                                    fill=op.get("a", 255))
         elif k == "sparkle":
             d.polygon(_sparkle_pts(op["cx"], oy + op["cy"], op["r"]), fill=255)
         elif k == "arc":  # text running clockwise around a circle, letters upright to the outside
@@ -1641,7 +1724,7 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
            period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, font=None,
-           textsize=None, place="auto"):
+           textsize=None, place="auto", context=None):
     arts = ART
     if photo:  # the visitor's own photo, centered
         theme = "_photo"
@@ -1701,10 +1784,12 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     box = (margin, int(h * top), w - margin, box_bottom)
     lay = LAYOUTS.get(layout, _lay_classic)
     _font_swap.map = FONT_CHOICES.get(font, {})
+    _font_swap.context = context
     try:
         ops, block_h, size = lay(dr, text, ref, w, box)
     finally:
         _font_swap.map = {}
+        _font_swap.context = None
     oy = box[1] + max(0, (box[3] - box[1] - block_h) // 2)
 
     masks = {k: Image.new("L", (w, h), 0) for k in ("main", "sub", "accent")}
@@ -1924,7 +2009,7 @@ def countdown_label(d):
     return ""
 
 
-LEFT_LAYOUTS = ("quiet", "editorial")  # left-aligned layouts: the calendar lines up under them
+LEFT_LAYOUTS = ("quiet", "editorial", "context")  # left-aligned layouts: the calendar lines up under them
 
 
 def _band(dr, w, h, d, extras, note, period_week, series="", left=None):
@@ -2178,7 +2263,7 @@ HEX = re.compile(r"^[0-9a-fA-F]{6}$")
 DEFAULT_TZ = "America/Phoenix"
 # Translations offered, in picker order; the first is the default. Abbreviations or Bible ids.
 # Ones your key isn't licensed for are dropped automatically and appear once licensed.
-DEFAULT_VERSIONS = "NIV,CSB,KJV"
+DEFAULT_VERSIONS = "NIV,KJV,CSB,2692,AMP,BSB,NIrV"  # 2692 is NASB 2020 (NASB alone also matches the 1995 edition)
 VERSIONS = [v.strip() for v in os.environ.get("LAMP_VERSIONS", DEFAULT_VERSIONS).split(",") if v.strip()]
 _cache = {}  # (date, version, passage) -> (text, ref); survives while the function stays warm
 USFM = re.compile(r"^[1-3A-Z]{3}\.\d{1,3}\.\d{1,3}(-\d{1,3})?$")
@@ -2190,6 +2275,57 @@ def fetch_verse(d, version, passage=None):
         text, ref = _passage(version, passage)
         return _clean(text), ref
     return verse_of_the_day(d.timetuple().tm_yday, version)
+
+
+_ctx_cache = {}  # (date, version, passage) -> context tuple
+_NO_CTX = ("", "", "", "", "")
+
+
+def fetch_context(d, version, passage=None):
+    """(before, before_num, after, after_num, cur_num): the verses either side of today's, for the
+    'In context' layout. A side that can't be fetched (or a range across chapters) is empty."""
+    if not passage:
+        day = d.timetuple().tm_yday
+        if day not in _votd:
+            _votd.clear()
+            _votd[day] = _get(f"/verse-of-the-days/{day}")["passage_id"]
+        passage = _votd[day]
+    m = re.match(r"^([1-3A-Z]{3})\.(\d{1,3})\.(\d{1,3})(?:-(\d{1,3}))?$", passage)
+    if not m:
+        return _NO_CTX
+    book, ch, v = m.group(1), m.group(2), int(m.group(3))
+    end = int(m.group(4) or v)
+    cur = str(v) if end == v else f"{v}-{end}"
+
+    def side(n):
+        try:
+            return _clean(_passage(version, f"{book}.{ch}.{n}")[0])
+        except Exception as e:  # noqa: BLE001
+            print("lamp: context verse unavailable:", repr(e))
+            return ""
+    before = side(v - 1) if v > 1 else ""
+    after = side(end + 1)
+    return before, str(v - 1) if before else "", after, str(end + 1) if after else "", cur
+
+
+def _verse_context(d, version, passage=None):
+    """Neighbouring verses, from memory, else the CDN's copy, else YouVersion. Never raises."""
+    try:
+        key = (d, version, passage)
+        if key not in _ctx_cache:
+            for k in [k for k in _ctx_cache if k[0] != d]:
+                del _ctx_cache[k]
+            hit = _cdn("/verse.json", {"date": d.isoformat(), "version": version,
+                                       "passage": passage or "", "context": "1"})
+            if hit and "cur_num" in hit:
+                _ctx_cache[key] = (hit.get("before", ""), hit.get("before_num", ""), hit.get("after", ""),
+                                   hit.get("after_num", ""), hit.get("cur_num", ""))
+            else:
+                _ctx_cache[key] = fetch_context(d, version, passage)
+        return _ctx_cache[key]
+    except Exception as e:  # noqa: BLE001
+        print("lamp: context unavailable:", repr(e))
+        return _NO_CTX
 
 
 def _host():
@@ -2261,7 +2397,7 @@ FALLBACK_VERSES = [
 ]
 
 RANDOM_THEMES = ["dark", "night", "sepia"]  # plus every photo style; the drawn styles are retired
-RANDOM_LAYOUTS = [k for k in LAYOUTS if k != "classic"]
+RANDOM_LAYOUTS = [k for k in LAYOUTS if k not in ("classic", "context")]
 
 
 def _daily(options, day, salt):
@@ -2355,9 +2491,11 @@ def build(qs):
             week, theme_name, plan = awake_az(today)
             opts["series"] = f"Awake AZ · Week {week} · {theme_name}"
         passage = plan[seed % len(plan)] if plan else None
+        real = False
         try:
             try:
                 text, ref = _verse(anchor, version, passage)
+                real = True
             except Exception as e:  # noqa: BLE001  e.g. bad reference, or missing in that translation
                 print(f"lamp: {version} {passage or 'votd'} failed:", repr(e))
                 fallback = avail[0]["id"] if avail else version
@@ -2372,6 +2510,8 @@ def build(qs):
             text, ref = FALLBACK_VERSES[seed % len(FALLBACK_VERSES)]
             ttl = 300
 
+    if layout == "context" and real:
+        opts["context"] = _verse_context(anchor, version, passage)
     return render(text, ref, **opts), ttl
 
 
@@ -2422,7 +2562,11 @@ def verse_json(qs):
     if passage and not USFM.match(passage):
         raise ValueError("bad passage")
     text, ref = fetch_verse(d, version, passage or None)
-    return {"date": d.isoformat(), "version": version, "passage": passage, "text": text, "ref": ref}
+    out = {"date": d.isoformat(), "version": version, "passage": passage, "text": text, "ref": ref}
+    if q.get("context") == "1":
+        b, bn, a, an, cn = fetch_context(d, version, passage or None)
+        out.update(before=b, before_num=bn, after=a, after_num=an, cur_num=cn)
+    return out
 
 
 def warm():

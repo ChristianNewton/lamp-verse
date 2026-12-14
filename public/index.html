@@ -773,11 +773,11 @@
   const BASIC_THEMES = ["dark", "light", "horizon", "tree", "ridges", "curve", "dappled", "ripple", "random"];
   // Drawn styles from before the photo styles: kept working for anyone using one, never offered.
   const RETIRED = ["dawn", "alpine", "starlight", "ocean", "aurora", "linen", "marble", "advent", "christmas", "lent", "easter"];
-  const BASIC_LAYOUTS = ["classic", "quiet", "editorial", "elegant", "bold", "collage", "random"];
+  const BASIC_LAYOUTS = ["classic", "quiet", "editorial", "context", "elegant", "bold", "collage", "random"];
   const LAYOUTS = {
     classic: "Classic", framed: "Framed", bold: "Bold", elegant: "Elegant", statement: "Statement",
     sideways: "Sideways", lettered: "Lettered", orbit: "Orbit", keyword: "Keyword", quiet: "Quiet",
-    editorial: "Editorial", collage: "Collage", random: "Surprise me",
+    editorial: "Editorial", context: "In context", collage: "Collage", random: "Surprise me",
   };
   const $ = (id) => document.getElementById(id);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -1139,6 +1139,7 @@
     { l: "elegant", t: "night", cal: ["season", "countdown"], season: true, name: "Church season" },
     { l: "statement", t: "sepia", cal: ["reading"], name: "Bible in a year" },
     { l: "orbit", t: "ridges", cal: [], week: true, name: "Verse of the week" },
+    { l: "context", t: "night", name: "In context" },
     { l: "framed", t: "lake" }, { l: "orbit", t: "pines" }, { l: "elegant", t: "peaks" },
     { l: "sideways", t: "dark" }, { l: "lettered", t: "dunes" }, { l: "bold", t: "woods" },
   ];
