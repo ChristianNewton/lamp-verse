@@ -894,7 +894,7 @@
   // "All styles": every style in sections, a grid that runs down the page. Thumbnails load only once
   // the grid is open, and only as they come near the screen.
   const STYLE_GROUPS = [["plain", "Plain"], ["art", "Art"], ["mountains", "Mountains"], ["forest", "Forest"], ["water", "Water"], ["sky", "Sky"],
-    ["night", "Night"], ["flowers", "Flowers"], ["desert", "Desert"], ["snow", "Snow"], ["abstract", "Abstract"], ["more", "More"]];
+    ["night", "Night"], ["flowers", "Flowers"], ["fields", "Fields"], ["desert", "Desert"], ["snow", "Snow"], ["abstract", "Abstract"], ["more", "More"]];
   const lazyChips = "IntersectionObserver" in window
     ? new IntersectionObserver((seen) => seen.forEach(e => {
         if (e.isIntersecting) { e.target.style.background = e.target.dataset.bg; lazyChips.unobserve(e.target); }
