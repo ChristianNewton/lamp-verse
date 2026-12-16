@@ -22,7 +22,7 @@
 <style>
   @font-face { font-family: "Lora"; src: url(/fonts/lora.ttf) format("truetype"); font-weight: 400 700; font-display: swap; }
   /* Kaushan Script (SIL Open Font License, fonts/OFL-KaushanScript.txt): the playful hand of the home page's
-     "Build my own", kept to the two step titles and the popup's Update now */
+     "Build my own", kept to the two step titles and the popup's Apply now */
   @font-face { font-family: "Hand"; src: url(/fonts/brush.ttf) format("truetype"); font-display: swap; }
 
   :root {
@@ -127,6 +127,11 @@
   }
   body.has-banner footer { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
   @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+  /* back from Apply now: a short note at the top */
+  .toast { position: fixed; z-index: 30; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%);
+           padding: 12px 18px; border-radius: 999px; background: var(--raised); color: var(--ink); font-weight: 600;
+           box-shadow: inset 0 0 0 1px var(--hair), 0 12px 30px -8px rgba(0,0,0,.7); animation: rise 280ms var(--ease); max-width: calc(100% - 24px); text-align: center; width: max-content; }
+  .toast.ok::before { content: "✓ "; color: var(--ok); }
 
   /* ---- steps */
   .step { background: var(--surface); border-radius: 16px; padding: 24px 20px; margin-bottom: 24px; }
@@ -894,10 +899,12 @@
 <div class="banner" id="update-banner" role="status" hidden>
   <p id="update-text"></p>
   <button class="btn-2" id="update-undo" type="button" hidden>Undo</button>
-  <a class="btn" id="update-now" href="#">Update now</a>
+  <a class="btn" id="update-now" href="#">Apply now</a>
   <button class="x" id="update-close" type="button" aria-label="Dismiss">
     <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
 </div>
+
+<div class="toast" id="toast" role="status" hidden></div>
 
 <button class="mini" id="mini" type="button" aria-label="Back to the preview"><img id="mini-img" alt=""></button>
 
@@ -1140,6 +1147,10 @@
   const myLink = () => `${origin()}/w/${wid}` + (otherDevice() ? `/${$("model").value}` : "");
   // runs the Lamp Shortcut, handing it the link (it keeps it from the first run on)
   const runUrl = (l) => `shortcuts://run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`;
+  // Apply now: the same, but when the Shortcut finishes, Shortcuts opens this page again (x-success), which
+  // says the wallpaper is updated (x-error: that it didn't)
+  const updateUrl = (l) => `shortcuts://x-callback-url/run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`
+    + `&x-success=${encodeURIComponent(origin() + "/create?updated=1")}&x-error=${encodeURIComponent(origin() + "/create?updated=0")}`;
 
   function link(opts = {}) {
     const [w, h] = (opts.size || $("model").value).split("x");
@@ -1549,7 +1560,7 @@
 
 
   // Any change to the wallpaper reaches the phone the next time Lamp runs (tomorrow morning).
-  // The banner appears as soon as something changes, and "Update now" turns on once it's saved.
+  // The banner appears as soon as something changes, and "Apply now" turns on once it's saved.
   function offerUpdate(saved) {
     const iphone = onPhone && !isAndroid(), p = getProgress();
     if (iphone && Object.keys(p).length && !p.add) return;  // mid-setup, before the Shortcut is added
@@ -1562,11 +1573,15 @@
     $("update-undo").hidden = !canUndo();
     $("update-now").classList.toggle("wait", !saved);
     $("update-now").setAttribute("aria-disabled", !saved);
-    $("update-now").href = runUrl(myLink());
+    $("update-now").href = updateUrl(myLink());
     if ($("update-banner").hidden) {
       $("update-banner").hidden = false;
       document.body.classList.add("has-banner");
     }
+  }
+  function toast(text, ok) {
+    const t = $("toast"); t.textContent = text; t.className = "toast" + (ok ? " ok" : ""); t.hidden = false;
+    clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true; }, 4500);
   }
   function hideUpdate() { $("update-banner").hidden = true; document.body.classList.remove("has-banner"); }
   // the small preview rides above the popup, however tall it is
@@ -2034,7 +2049,8 @@
     if (q.get("edit")) { wid = q.get("edit"); localStorage.setItem("lampId", wid); }
     // opened from the Home Screen icon (its own storage): that phone is already set up
     if (q.get("edit") && standalone && !Object.keys(getProgress()).length) setProgress(Object.fromEntries(STEPS.map(s => [s, 1])));
-    if (q.get("edit") || q.get("theme") || q.get("look")) history.replaceState(null, "", location.pathname);
+    if (q.get("updated")) toast(q.get("updated") === "1" ? "Your wallpaper is updated" : "Lamp couldn't set your wallpaper. Open Shortcuts and run Lamp to see why.", q.get("updated") === "1");
+    if (q.get("edit") || q.get("theme") || q.get("look") || q.get("updated")) history.replaceState(null, "", location.pathname);
     // a shared look: only its look keys, from a link someone sent
     const look = q.get("look") ? Object.fromEntries([...q].filter(([k]) => LOOK_KEYS.includes(k) && k !== "theme" || (k === "theme" && q.get(k) !== "photo"))) : null;
     let loaded = false;

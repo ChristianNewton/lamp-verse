@@ -27,7 +27,7 @@
   @font-face { font-family: "Lora"; src: url(/fonts/lora.ttf) format("truetype"); font-weight: 400 700; font-display: swap; }
   /* Kaushan Script (SIL Open Font License, fonts/OFL-KaushanScript.txt): the page's own hand, playful */
   @font-face { font-family: "Hand"; src: url(/fonts/brush.ttf) format("truetype"); font-display: swap; }
-  :root { --night: #0F1220; --ink: #F3EEE6; --wick: #F5A35C; --on-wick: #1A1206;
+  :root { --night: #0F1220; --raised: #20253B; --active: #262C46; --hair: #2E3450; --muted: #A7A3B8; --ok: #8FD3A8; --ink: #F3EEE6; --wick: #F5A35C; --on-wick: #1A1206;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; --serif: "Lora", Georgia, serif;
     --card: min(720px, calc(100vw - 20px));   /* the picture and the buttons share this width */
     --hand: "Hand", "Bradley Hand", "Segoe Print", cursive; }
@@ -39,6 +39,7 @@
      page's background color. Nothing here is fixed (the page doesn't scroll, so absolute stays put), and the
      background color is set from the picture, so the bars match it. */
   body { position: relative; }
+  [hidden] { display: none !important; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* today's verse, drawn by the server at this screen's size */
@@ -52,8 +53,8 @@
   #wait { position: absolute; inset: 0; display: grid; place-items: center; font: 400 18px var(--serif); color: #A7A3B8; }
   #wait[hidden] { display: none; }
 
-  .top { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: var(--card); display: flex; justify-content: space-between; align-items: center;
-    padding: calc(24px + env(safe-area-inset-top)) 18px 0; pointer-events: none; }
+  .top { position: absolute; z-index: 2; top: 0; left: 50%; transform: translateX(-50%); width: var(--card); display: flex; justify-content: space-between; align-items: center;
+    padding: calc(20px + env(safe-area-inset-top)) 14px 0 18px; pointer-events: none; }
   .top > * { pointer-events: auto; }
   .brand { font: 600 20px var(--serif); letter-spacing: -.01em; text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45); color: #fff; text-decoration: none; }
   .btn.mine { flex: none; width: 100%; background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.55); }
@@ -78,6 +79,65 @@
   .btn:focus-visible, .round:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .note { margin: 0; text-align: center; font-size: 13px; color: rgba(243,238,230,.75); }
   .note a { color: inherit; }
+
+  /* top right of the picture: translation, read around it, save it */
+  .tools { display: flex; gap: 8px; align-items: center; }
+  .glass { height: 38px; min-width: 38px; border-radius: 19px; border: 0; color: #fff; cursor: pointer;
+    background: rgba(15,18,32,.38); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); display: grid; place-items: center; }
+  .glass svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  select.glass { appearance: none; -webkit-appearance: none; font: 600 14px var(--sans); padding: 0 26px 0 12px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; }
+  select.glass option { color: #111; }
+  .glass:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #wall { cursor: pointer; }
+  .toast { position: absolute; z-index: 5; left: 50%; top: calc(70px + env(safe-area-inset-top)); transform: translateX(-50%);
+    padding: 12px 18px; border-radius: 999px; background: var(--raised); color: var(--ink); font-weight: 600; white-space: nowrap;
+    box-shadow: inset 0 0 0 1px var(--hair), 0 12px 30px -8px rgba(0,0,0,.7); animation: up .3s cubic-bezier(.16,1,.3,1); }
+
+  /* sheets: the verses around it, and "done" after using a look */
+  dialog { border: 0; padding: 0; background: var(--raised); color: var(--ink); border-radius: 22px; width: min(560px, calc(100vw - 24px));
+    max-height: min(78vh, 720px); box-shadow: inset 0 0 0 1px var(--hair), 0 16px 32px -8px rgba(0,0,0,.7); }
+  dialog::backdrop { background: rgba(5,6,12,.55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  dialog[open] { animation: up .3s cubic-bezier(.16,1,.3,1); }
+  @keyframes up { from { opacity: 0; transform: translateY(20px); } }
+  .sheet { display: flex; flex-direction: column; max-height: inherit; }
+  .sheet header { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 8px 20px; }
+  .sheet h2 { margin: 0; font: 600 20px var(--serif); }
+  .sheet .x { width: 44px; height: 44px; border-radius: 50%; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+  .sheet .x svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .read { overflow: auto; padding: 4px 22px 22px; font: 400 18px/1.6 var(--serif); color: rgba(243,238,230,.72); touch-action: pan-y; }
+  .read p { margin: 0 0 12px; }
+  .read sup { font: 600 11px var(--sans); color: rgba(243,238,230,.5); margin-right: 4px; }
+  .read .now { color: #fff; background: rgba(245,163,92,.14); box-shadow: -10px 0 0 rgba(245,163,92,.14), 10px 0 0 rgba(245,163,92,.14);
+    border-left: 3px solid var(--wick); padding: 6px 0 6px 10px; margin-left: -13px; border-radius: 4px; }
+  .read .now sup { color: var(--wick); }
+  .read .muted { font: 400 15px var(--sans); color: rgba(243,238,230,.6); }
+  /* after Use this look: the same popup as the builder's "Saved" one */
+  .banner { position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; width: min(560px, calc(100vw - 24px));
+    bottom: calc(12px + env(safe-area-inset-bottom) + 100lvh - 100dvh);
+    display: flex; gap: 12px; align-items: center; padding: 12px 12px 12px 16px; border-radius: 16px;
+    background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair), 0 16px 32px -8px rgba(0,0,0,.7); animation: rise 280ms var(--ease); }
+  .banner p { margin: 0; flex: 1; font-size: 15px; line-height: 1.4; color: var(--muted); }
+  .banner p b { color: var(--ink); font-weight: 600; }
+  .btn-2 { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border-radius: 10px;
+    border: 0; background: var(--raised); color: var(--ink); font: 500 16px var(--sans); cursor: pointer; flex: none; text-decoration: none; }
+  .btn-2:hover { background: var(--active); }
+  .btn-go { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 12px;
+    background: var(--wick); color: var(--on-wick); font: 400 20px var(--hand); text-decoration: none; flex: none; }
+  .btn-go:hover { background: #F8B57A; }
+  .banner .x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--muted);
+    display: grid; place-items: center; cursor: pointer; }
+  .banner .x svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .banner .x:hover { color: var(--ink); background: var(--active); }
+  @media (max-width: 600px) {
+    .banner { flex-wrap: wrap; row-gap: 8px; padding: 12px; }
+    .banner p { order: -2; flex: 1 1 calc(100% - 56px); padding-left: 4px; }
+    .banner .x { order: -1; margin: -6px -4px 0 0; align-self: flex-start; }
+    .banner .btn-2, .banner .btn-go { flex: 1; }
+  }
+  @keyframes rise { from { opacity: 0; transform: translate(-50%, 16px); } }
 </style>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
@@ -89,6 +149,31 @@
 
 <div class="top">
   <a class="brand" href="/create">Lamp</a>
+  <div class="tools">
+    <select class="glass" id="ver" aria-label="Translation" hidden></select>
+    <button class="glass" id="read" type="button" aria-label="Read the verses around it">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2Z"/><path d="M22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7Z"/></svg></button>
+    <button class="glass" id="save" type="button" aria-label="Save this picture">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<dialog id="ctx" aria-labelledby="ctx-title">
+  <div class="sheet">
+    <header><h2 id="ctx-title">Around this verse</h2>
+      <button class="x" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+    <div class="read" id="ctx-body"></div>
+  </div>
+</dialog>
+
+<div class="banner" id="done" role="status" hidden>
+  <p id="done-text"><b>Saved.</b> Your phone gets this look tomorrow morning, or now.</p>
+  <button class="btn-2" id="done-undo" type="button">Undo</button>
+  <a class="btn-go" id="done-run" href="#" hidden>Apply now</a>
+  <button class="x" id="done-close" type="button" aria-label="Dismiss">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
 </div>
 
 <div class="dock">
@@ -101,6 +186,7 @@
   </div>
   <div class="row">
     <a class="btn primary" id="make" href="/create">Build my own</a>
+    <button class="btn primary" id="use" type="button" hidden>Use this look</button>
     <button class="btn second" id="shuffle" type="button" aria-label="Another look">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg>
       Another look</button>
@@ -122,6 +208,8 @@
   const MAX_BACK = 30;
   const looks = {};   // days back -> { theme, layout }
   let back = 0, photos = ["dunes", "peaks", "woods", "lake", "stars"], seq = 0;
+  const wid = localStorage.getItem("lampId") || "";   // this device's saved wallpaper, if any
+  let version = localStorage.getItem("lampVersion") || "";   // a translation picked here ("" = the default)
 
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   function inSeason(group, month) {   // as Surprise me does: snow in winter, flowers in spring and summer
@@ -171,6 +259,7 @@
     const { theme, layout } = lookFor(n), p = new URLSearchParams({ theme, layout });
     if (tz) p.set("tz", tz);
     if (n) p.set("date", iso(dayOf(n)));
+    if (version) p.set("version", version);
     return p;
   }
 
@@ -200,7 +289,7 @@
     const lk = lookFor(n);
     $("make").href = lk.theme === "random" ? "/create" : "/create?" + new URLSearchParams({ look: "1", ...lk });
     // the words, for screen readers and the image's description
-    const q = new URLSearchParams({ tz }); if (n) q.set("date", iso(d));
+    const q = new URLSearchParams({ tz }); if (n) q.set("date", iso(d)); if (version) q.set("version", version);
     fetch("/today.json?" + q).then(r => r.json()).then(j => {
       if (mySeq !== seq) return;
       $("verse-text").textContent = `${j.text} ${j.ref}`;
@@ -217,7 +306,7 @@
   });
   // swipe on a phone: right for the day before, left to come forward
   let sx = null, sy = null;
-  addEventListener("touchstart", (e) => { if (e.target.closest(".dock")) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  addEventListener("touchstart", (e) => { if (e.target.closest(".dock, .top, dialog")) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   addEventListener("touchend", (e) => {
     if (sx === null) return;
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
@@ -229,9 +318,114 @@
   let rz;
   addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => show(back), 400); });
 
-  // only on a device that already has a Lamp wallpaper: a clear way back to change it
-  if (localStorage.getItem("lampId")) {
+  // Save this picture: today's (or that day's) look at this screen's full size, for a wallpaper without the Shortcut.
+  // On a phone the share sheet offers Save Image; elsewhere it downloads.
+  $("save").onclick = async () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    let w = screen.width * dpr, h = screen.height * dpr;
+    const k = Math.min(1, 3456 / w, 3200 / h);
+    w = Math.round(w * k); h = Math.round(h * k);
+    const p = params(back); p.set("w", w); p.set("h", h);
+    let name = `lamp-${iso(dayOf(back))}`;
+    $("save").disabled = true;
+    try {
+      const blob = await (await fetch("/verse.png?" + p)).blob();
+      name += blob.type === "image/jpeg" ? ".jpg" : ".png";
+      const file = new File([blob], name, { type: blob.type || "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia("(pointer: coarse)").matches) {
+        await navigator.share({ files: [file] }).catch(() => {});
+      } else {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
+    } catch (e) {} finally { $("save").disabled = false; }
+  };
+
+  // Read around it: up to four verses each side of the day's verse (the same lookup as the In context layout)
+  const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  function readAround() {
+    const body = $("ctx-body"), d = iso(dayOf(back));
+    body.innerHTML = '<p class="muted">Opening your Bible…</p>';
+    $("ctx").showModal();
+    const q = new URLSearchParams({ date: d, context: "4" }); if (version) q.set("version", version);
+    fetch("/verse.json?" + q).then(r => r.json()).then(j => {
+      const chap = (j.ref || "").replace(/:[\d\-–]+$/, "");
+      $("ctx-title").textContent = chap || "Around this verse";
+      const part = (t, n, now) => t ? `<p${now ? ' class="now"' : ""}><sup>${esc(n || "")}</sup>${esc(t)}</p>` : "";
+      body.innerHTML = part(j.before, j.before_num) + part(j.text, j.cur_num, true) + part(j.after, j.after_num)
+        + `<p class="muted">${esc(j.ref || "")}</p>`;
+      body.querySelector(".now")?.scrollIntoView({ block: "center" });
+    }).catch(() => { body.innerHTML = '<p class="muted">Those verses couldn\'t load just now. Try again in a minute.</p>'; });
+  }
+  $("read").onclick = readAround;
+  $("wall").onclick = readAround;
+  document.querySelectorAll("dialog").forEach(dl => {
+    dl.addEventListener("click", (e) => { if (e.target === dl || e.target.closest("[data-close]")) dl.close(); });
+  });
+
+  // Translation: what this key can show; the choice is kept on this device
+  fetch("/versions.json").then(r => r.ok ? r.json() : []).then(list => {
+    if (!Array.isArray(list) || list.length < 2) return;
+    const sel = $("ver");
+    sel.innerHTML = list.map(v => `<option value="${esc(v.id)}">${esc(v.abbreviation)}</option>`).join("");
+    if (version && list.some(v => v.id === version)) sel.value = version;
+    else if (!version) version = sel.value = list[0].id;
+    sel.hidden = false;
+    sel.onchange = () => { version = sel.value; localStorage.setItem("lampVersion", version); show(back); };
+  }).catch(() => {});
+
+  // only on a device that already has a Lamp wallpaper: a clear way back to change it, and "Use this look"
+  // (puts the photo and layout showing onto that wallpaper; Apply now runs the Shortcut, Undo puts it back)
+  if (wid) {
     $("mine").hidden = false;
+    $("make").hidden = true;
+    $("use").hidden = false;
+    if (!localStorage.getItem("lampVersion")) {   // read in their own translation
+      fetch(`/w/${encodeURIComponent(wid)}.json`).then(r => r.ok ? r.json() : null).then(j => {
+        const v = j && j.settings && j.settings.version;
+        if (v && v !== version) { version = v; if ($("ver").querySelector(`option[value="${v}"]`)) $("ver").value = v; show(back); }
+      }).catch(() => {});
+    }
+  }
+  let before = null;
+  const save = (settings) => fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: wid, settings }) }).then(r => { if (!r.ok) throw new Error(r.status); });
+  $("use").onclick = async () => {
+    $("use").disabled = true;
+    try {
+      const j = await (await fetch(`/w/${encodeURIComponent(wid)}.json`)).json();
+      before = { ...j.settings };
+      const { theme, layout } = lookFor(back);
+      await save({ ...j.settings, theme, layout });
+      const iphone = /iPhone/.test(navigator.userAgent);
+      $("done-run").hidden = !iphone;
+      // when the Shortcut finishes, Shortcuts brings you back here to say so
+      $("done-run").href = `shortcuts://x-callback-url/run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(`${location.origin}/w/${wid}`)}`
+        + `&x-success=${encodeURIComponent(location.origin + "/?updated=1")}&x-error=${encodeURIComponent(location.origin + "/?updated=0")}`;
+      $("done-text").innerHTML = "<b>Saved.</b> " + (iphone ? "Your phone gets this look tomorrow morning, or now."
+        : "Your wallpaper gets this look the next time Lamp runs.");
+      $("done-undo").hidden = false;
+      $("done").hidden = false;
+    } catch (e) {
+      $("done-text").innerHTML = "<b>That didn't save.</b> Try again in a minute, or change it in the builder.";
+      $("done-undo").hidden = true; $("done-run").hidden = true;
+      $("done").hidden = false;
+    } finally { $("use").disabled = false; }
+  };
+  $("done-undo").onclick = async () => {
+    if (before) { try { await save(before); before = null; } catch (e) {} }
+    $("done").hidden = true;
+  };
+  $("done-close").onclick = () => { $("done").hidden = true; };
+  $("done-run").addEventListener("click", () => setTimeout(() => { $("done").hidden = true; }, 300));
+
+  // back from Apply now (Shortcuts opens /?updated=1 when it's done)
+  const upd = new URLSearchParams(location.search).get("updated");
+  if (upd) {
+    $("toast").innerHTML = upd === "1" ? '<span style="color:var(--ok)">✓</span> Your wallpaper is updated' : "Lamp couldn't set your wallpaper";
+    $("toast").hidden = false; setTimeout(() => { $("toast").hidden = true; }, 4500);
+    history.replaceState(null, "", "/");
   }
 
   fetch("/themes.json").then(r => r.json()).then(j => {
