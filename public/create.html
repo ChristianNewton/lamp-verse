@@ -918,7 +918,7 @@
   // The iCloud link of the shared Lamp Shortcut (shows "Add Lamp to my iPhone").
   // The iCloud link of the current Lamp Shortcut. public/shortcut.json is the source of truth (the
   // Shortcut reads its version from there each run); this copy only covers the moment before it loads.
-  let SHORTCUT_URL = "https://www.icloud.com/shortcuts/51b559a7f2604a2c83a146c35579ef92";
+  let SHORTCUT_URL = "https://www.icloud.com/shortcuts/8ef393b2880e4dfea909297e8564ab79";
   const updating = location.pathname === "/update";
 
   // [swatch background (CSS), clock color on the preview]. Art styles are drawn fresh each day on the server.
@@ -1560,6 +1560,10 @@
   }
 
   let saveTimer, lastSaved = "", booted = false;
+  // the visitor's own taps, typing and picks (not scrolling): only a save right after one offers Apply now and
+  // an Undo step, so things that finish loading after a refresh (the translation list…) never pop it up
+  let lastTouch = 0;
+  for (const t of ["click", "input", "change", "keydown"]) addEventListener(t, (e) => { if (e.isTrusted) lastTouch = Date.now(); }, true);
   // Undo: what was saved before each round of changes, newest last, while this page is open (the phone only
   // picks a change up when Lamp next runs, so that's when Undo matters). Undo puts the last one back and saves it.
   const undoStack = [];   // [{s: saved settings as JSON, t: when}], newest last
@@ -1640,7 +1644,9 @@
     if (JSON.stringify(settingsNow()) === lastSaved) return;
     saveState("Saving…", false);
     clearTimeout(saveTimer);
-    const byVisitor = booted && !undoing;  // not the automatic resize when the page first opens, nor an Undo (it closes the popup)
+    // not the automatic resize or late loads when the page opens, nor an Undo (it closes the popup); 20 s covers
+    // a photo upload or the photo editor's Done
+    const byVisitor = booted && !undoing && Date.now() - lastTouch < 20000;
     const top = undoStack[undoStack.length - 1];
     if (byVisitor && !undoing && lastSaved && (!top || top.s !== lastSaved)) {
       undoStack.push({ s: lastSaved, t: Date.now() });
