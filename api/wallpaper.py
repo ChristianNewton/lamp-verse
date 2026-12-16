@@ -4480,8 +4480,10 @@ class handler(BaseHTTPRequestHandler):
                 count_pull(qs["wid"][0], what, qs.get("size", [""])[0], self.headers)
                 if what == "json":
                     return self._send(200, json.dumps(out).encode(), cache="public, max-age=0, s-maxage=30")
-                # send the phone on to the shared, CDN-cached image for these settings
-                return self._send(302, extra=[("Location", out)], cache="public, max-age=0, s-maxage=30")
+                # send the phone on to the shared, CDN-cached image for these settings. The redirect itself is never
+                # cached, so every fetch reaches count_pull: the site's Applying check waits on each screen's fetch,
+                # and a cached answer (the site's own preview of the same link, say) would hide it
+                return self._send(302, extra=[("Location", out)], cache="no-store")
             if "upload" in qs and "id" in qs:  # GET /photo?id= -> an uploaded photo itself, for the site's photo editor
                 data = load_photo(qs["id"][0])
                 if not data:
