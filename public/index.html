@@ -32,7 +32,11 @@
     --card: min(720px, calc(100vw - 20px));   /* the picture and the buttons share this width */
     --hand: "Hand", "Bradley Hand", "Segoe Print", cursive; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--night); color: var(--ink); font-family: var(--sans); overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: var(--night); transition: background-color .8s; color: var(--ink); font-family: var(--sans); overflow: hidden; }
+  /* solid strips at the very top and bottom in the picture's own colors (set from the picture): Safari tints
+     its address and status bars from what touches the screen's edges */
+  .edge { position: fixed; left: 0; right: 0; height: 2px; z-index: -1; transition: background-color .8s; }
+  .edge.t { top: 0; } .edge.b { bottom: 0; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* today's verse, drawn by the server at this screen's size */
@@ -80,6 +84,7 @@
 <body>
 <h1 class="sr" id="verse-text">Today's verse</h1>
 <div id="wait" aria-hidden="true">Lighting the lamp…</div>
+<div class="edge t" id="edge-t"></div><div class="edge b" id="edge-b"></div>
 <img id="glow" alt="" aria-hidden="true">
 <img id="wall" alt="">
 
@@ -136,6 +141,21 @@
     w = Math.max(400, Math.round(w * k / 10) * 10); h = Math.max(400, Math.round(h * k / 10) * 10);
     return { w, h };
   }
+  // the page's colors follow the picture (as the blurred, darkened copy behind the card shows them), so the
+  // browser's bars above and below match instead of staying navy
+  function tint(img) {
+    try {
+      const c = document.createElement("canvas"); c.width = 1; c.height = 8;
+      const x = c.getContext("2d", { willReadFrequently: true });
+      x.drawImage(img, 0, 0, 1, 8);
+      const px = (y) => { const d = x.getImageData(0, y, 1, 1).data;
+        return `rgb(${d.slice(0, 3).map(v => Math.round(Math.min(255, v * .55))).join(",")})`; };
+      const top = px(0), bottom = px(7);
+      $("edge-t").style.backgroundColor = top; $("edge-b").style.backgroundColor = bottom;
+      document.documentElement.style.backgroundColor = bottom; document.body.style.backgroundColor = bottom;
+      document.querySelector('meta[name="theme-color"]').content = top;
+    } catch (e) {}
+  }
   function lookFor(n, fresh) {
     if (!looks[n]) looks[n] = { theme: "random", layout: "random" };
     if (fresh) {
@@ -164,6 +184,7 @@
       if (mySeq !== seq) return;   // a newer day or look was asked for meanwhile
       $("wall").classList.remove("on");
       $("glow").classList.remove("on");
+      tint(img);
       setTimeout(() => {
         $("wall").src = $("glow").src = img.src;
         $("wall").classList.add("on"); $("glow").classList.add("on"); $("wait").hidden = true;
