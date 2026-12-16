@@ -74,7 +74,7 @@ server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis RE
 6. `random` theme/layout use `_daily()`: a shuffled deck per cycle that never repeats yesterday; Surprise me's photos
    are kept in season (`in_season`, `SEASON_ONLY`, flipped for southern time zones). An uploaded photo moves the verse
    to its calmest stretch (`_calm_shift`). Its look (crop focus/zoom, a `PHOTO_FILTERS` filter, an optional Home Screen crop) rides in the
-   `photo` param (`_photo_spec`); the site's editor (`editPhoto` in `index.html`) mirrors `_art_photo`'s crop math and the filters as SVG/CSS.
+   `photo` param (`_photo_spec`); `homephoto` puts one on the Home Screen only. The site's editor (`editPhoto` in `index.html`) mirrors `_art_photo`'s crop math and the filters as SVG/CSS.
 
 ### Page conventions (`index.html`)
 `BASIC_THEMES`/`BASIC_LAYOUTS` are what the main rows show; `RETIRED` hides legacy drawn styles from pickers

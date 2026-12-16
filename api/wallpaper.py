@@ -3628,6 +3628,16 @@ def build(qs):
                 break
         if not photo:
             theme = "dark"
+    if q.get("screen") == "home" and HOMEPHOTO_RE.match(q.get("homephoto", "")):
+        # a photo of their own just for the Home Screen; the Lock Screen keeps its style
+        pid, filt, crop, _ = _photo_spec(q["homephoto"])
+        try:
+            data = load_photo(pid)
+        except Exception as e:  # noqa: BLE001
+            data = None
+            print("lamp: home photo unavailable:", repr(e))
+        if data:
+            theme, photo, photo_look = "photo", data, (crop, filt, None)
 
     # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
     top = _num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float)
@@ -3928,6 +3938,7 @@ SETTINGS = {
     "theme": _ok_theme,
     "layout": lambda v: v in LAYOUTS or v == "random",
     "photo": lambda v: bool(PHOTOS_RE.match(v)),
+    "homephoto": lambda v: bool(HOMEPHOTO_RE.match(v)),
     "ask": lambda v: v == "1",
     "font": lambda v: v in FONT_CHOICES,
     "textsize": lambda v: v in ("small", "large"),
@@ -3962,7 +3973,7 @@ SETTINGS = {
     "calphone": lambda v: v == "1",  # today's events under the verse on a phone or iPad too
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
-LINK_ORDER = ["theme", "photo", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "fill", "widgets", "top", "period", "season",
+LINK_ORDER = ["theme", "photo", "homephoto", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "fill", "widgets", "top", "period", "season",
               "verses", "plan", "cal", "note", "ask", "days", "homepassage", "homerows", "homepos", "tint", "fg", "accent", "bg"]
 
 
@@ -3999,6 +4010,7 @@ PHOTO_RE = re.compile(r"^[a-f0-9]{16}$")
 PHOTO_MAX = 5  # photos one wallpaper can rotate through
 _PSEG = r"[a-f0-9]{16}(:[a-z]{0,8}(:\d{1,3}:\d{1,3}:\d{3}){1,2})?"  # an id, or id:filter:x:y:zoom (_photo_spec)
 PHOTOS_RE = re.compile(r"^%s(\.%s){0,%d}$" % (_PSEG, _PSEG, PHOTO_MAX - 1))
+HOMEPHOTO_RE = re.compile(r"^[a-f0-9]{16}(:[a-z]{0,8}:\d{1,3}:\d{1,3}:\d{3})?$")  # homephoto=: one photo, Home Screen only
 # Photos are the big things in storage (up to ~500 KB each), so they go once nobody uses them:
 PHOTO_TRY = 3 * 86400    # an upload nobody saved as their wallpaper (tried, then changed their mind)
 PHOTO_KEEP = 60 * 86400  # a saved wallpaper's photo that no phone has fetched for two months
@@ -4099,6 +4111,8 @@ def save_settings(raw, wid=None, ip=""):
     if settings.get("photo") and settings.get("theme") == "photo":
         for seg in settings["photo"].split("."):
             _keep_photo(seg.split(":")[0], saved=True)  # now someone's wallpaper: keep them
+    if settings.get("homephoto"):
+        _keep_photo(settings["homephoto"].split(":")[0], saved=True)
     return wid
 
 

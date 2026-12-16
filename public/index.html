@@ -240,6 +240,8 @@
   #photo-list .ph button { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; border-radius: 50%; border: 0;
     background: var(--ink); color: #111; font: 600 14px/24px var(--sans); cursor: pointer; padding: 0; }
   #photo-list p { flex-basis: 100%; margin: 0; }
+  #hp-row { align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+  #hp-thumb { width: 32px; height: 48px; border-radius: 6px; background: center/cover var(--hair); }
   #photo-list .ph-edit { position: absolute; inset: 0; border: 0; padding: 0; background: none; border-radius: 8px; cursor: pointer; }
   #photo-list .ph-edit:focus-visible { outline: 2px solid var(--wick); outline-offset: 2px; }
 
@@ -271,7 +273,7 @@
     font: 400 5cqw/1.35 var(--serif); text-align: center; color: rgba(255,255,255,.85); }
   #pe-frame .vz small { font: 500 3.4cqw var(--sans); letter-spacing: .12em; margin-top: 2.5cqw; opacity: .8; }
   #pe-sharp { visibility: hidden; }
-  #pe .hint { color: rgba(255,255,255,.6); font-size: 13px; margin: 10px 0 0; min-height: 18px; }
+  #pe .hint { color: rgba(255,255,255,.6); font-size: 13px; margin: 10px 0 0; min-height: 18px; padding: 0 20px; text-align: center; max-width: 520px; }
   #pe .hint button { border: 0; background: none; color: #fff; text-decoration: underline; font: inherit; cursor: pointer; padding: 0; }
   #pe-filters { display: flex; gap: 10px; overflow-x: auto; max-width: 100%; padding: 14px 16px 18px; box-sizing: border-box; scrollbar-width: none; }
   #pe-filters button { flex: none; border: 0; background: none; color: rgba(255,255,255,.7); font: 500 12px var(--sans); cursor: pointer; padding: 0;
@@ -432,6 +434,15 @@
             <span class="help" id="photo-state" aria-live="polite"></span>
           </div>
           <div id="photo-list" hidden></div>
+          <div class="under" id="hp-row">
+            <span class="help" id="hp-what">Home Screen: the same picture, softened</span>
+            <span id="hp-thumb" hidden></span>
+            <label class="link-btn" for="homephoto-file" id="hp-label">Use a photo of my own there</label>
+            <input type="file" accept="image/*" id="homephoto-file" hidden>
+            <button class="link-btn" type="button" id="hp-edit" hidden>Crop and filter</button>
+            <button class="link-btn" type="button" id="hp-clear" hidden>Match the Lock Screen</button>
+            <span class="help" id="hp-state" aria-live="polite"></span>
+          </div>
           <div id="all-themes" hidden></div>
         </div>
 
@@ -917,6 +928,7 @@
   let personalOn = false;   // the server can save (it has storage)
   let ready = false;        // saved settings are loaded, so autosave can't overwrite them with defaults
   let pendingVersion = "";  // a saved translation, applied once the list loads
+  let homePhoto = "";      // a photo of their own for the Home Screen only ("id" or "id:filter:x:y:zoom")
   let photoId = "";         // the visitor's own uploaded photo, if any
   let detected = false;     // the phone model came from this device's screen
 
@@ -1097,6 +1109,7 @@
     const t = opts.theme || theme;
     const p = new URLSearchParams({ theme: t });
     if (t === "photo") p.set("photo", photoId);
+    if (homePhoto) p.set("homephoto", homePhoto);
     p.set("tz", $("tz").value); p.set("w", w); p.set("h", h);
     if (versions.length > 1) p.set("version", $("version").value);
     const l = opts.layout || layout;
@@ -1180,6 +1193,7 @@
   function update() {
     const hasHome = device() !== "mac";  // a Mac has only the desktop
     $("homepassage-group").hidden = !hasHome;
+    $("hp-row").hidden = !hasHome;
     $("home-opts").hidden = !hasHome || !$("homepassage-on").checked;
     document.querySelectorAll("#homerows button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === homeRows));
     document.querySelectorAll("#homepos button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === homePos));
@@ -1438,6 +1452,7 @@
   function applySettings(st) {
     theme = st.theme || "dark";
     if (st.photo) setPhoto(st.photo);
+    setHomePhoto(st.homephoto || "");
     if (theme === "photo" && !st.photo) theme = "dark";
     layout = st.layout || "classic";
     const size = `${st.w}x${st.h}`, opts = [...$("model").options];
@@ -1787,23 +1802,60 @@
       box.append(p);
     }
   }
+  // shrink on the phone, upload, and remember a local copy for previews -> the photo's id
+  async function uploadPhoto(file) {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, 1600 / Math.min(bmp.width, bmp.height), 3000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.86));
+    const r = await fetch("/photo", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "upload failed");
+    const id = (await r.json()).id;
+    photoPreview[id] = URL.createObjectURL(blob);
+    return id;
+  }
+
+  // ---- a photo of their own for the Home Screen only: the Lock Screen keeps whatever style it has
+  function setHomePhoto(seg) {
+    homePhoto = seg;
+    $("hp-thumb").hidden = $("hp-edit").hidden = $("hp-clear").hidden = !seg;
+    if (seg) $("hp-thumb").style.backgroundImage = `url(${photoOriginal(seg)})`;
+    $("hp-what").textContent = seg ? "Home Screen: your own photo" : "Home Screen: the same picture, softened";
+    $("hp-label").textContent = seg ? "Change" : "Use a photo of my own there";
+  }
+  function editHomePhoto() {
+    const [pw, ph] = phoneSize.split("x").map(Number);
+    const home = { on: $("homepassage-on").checked, rows: +homeRows || 3, pos: homePos || "top", only: true };
+    window.editPhoto(homePhoto, photoOriginal(homePhoto), pw / ph, home, (seg) => { setHomePhoto(seg); update(); });
+  }
+  $("hp-edit").onclick = editHomePhoto;
+  $("hp-clear").onclick = () => { setHomePhoto(""); update(); };
+  $("homephoto-file").onchange = async () => {
+    const file = $("homephoto-file").files[0];
+    if (!file) return;
+    $("hp-state").textContent = "Uploading…";
+    try {
+      setHomePhoto(await uploadPhoto(file));
+      $("hp-state").textContent = "";
+      update();
+      editHomePhoto();
+    } catch (e) {
+      $("hp-state").textContent = "That photo didn't upload. Try another, or try again.";
+    }
+    $("homephoto-file").value = "";
+  };
+
   $("photo-file").onchange = async () => {
     const file = $("photo-file").files[0];
     if (!file) return;
     $("photo-state").textContent = "Uploading…";
     try {
-      const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-      const k = Math.min(1, 1600 / Math.min(bmp.width, bmp.height), 3000 / Math.max(bmp.width, bmp.height));
-      const c = document.createElement("canvas");
-      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-      const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.86));
-      const r = await fetch("/photo", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "upload failed");
-      const id = (await r.json()).id, have = photoId ? photoId.split(".") : [];
+      const id = await uploadPhoto(file), have = photoId ? photoId.split(".") : [];
       let at = have.findIndex(s => s.split(":")[0] === id);
       if (at < 0) { at = Math.min(have.length, PHOTO_MAX - 1); have.splice(at, PHOTO_MAX, id); }
-      setPhoto(have.join("."), URL.createObjectURL(blob));
+      setPhoto(have.join("."));
       theme = "photo";
       $("photo-state").textContent = "";
       update();
@@ -1971,7 +2023,7 @@
       }
       ov.replaceChildren(...kids);
     }
-    const cur = () => (ed.mode === "home" && ed.o.home) || ed.o.lock || [.5, .5, 1];
+    const cur = () => (ed.mode === "home" && !ed.home.only && ed.o.home) || ed.o.lock || [.5, .5, 1];
 
     function geo(v) {   // the window of the photo the screen shows, in image pixels (after the trimmed border)
       const sw = ed.nw - 2 * ed.t, sh = ed.nh - 2 * ed.t;
@@ -1994,7 +2046,8 @@
       for (const b of document.querySelectorAll("#pe .seg button")) b.setAttribute("aria-pressed", b.dataset.mode === ed.mode);
       $("pe-lock").hidden = ed.mode !== "lock"; $("pe-home").hidden = ed.mode !== "home";
       const h = $("pe-hint");
-      if (ed.mode === "home" && ed.o.home) {
+      if (ed.home.only) h.textContent = "Just for the Home Screen. Drag to move. Pinch or scroll to zoom.";
+      else if (ed.mode === "home" && ed.o.home) {
         h.innerHTML = 'Framed on its own. <button type="button">Match the Lock Screen</button>';
         h.querySelector("button").onclick = () => { ed.o.home = null; draw(); };
       } else h.textContent = ed.mode === "home" ? "Same framing as the Lock Screen. Drag or zoom to frame it on its own." : "Drag to move. Pinch or scroll to zoom.";
@@ -2007,7 +2060,7 @@
       const v2 = [Math.min(1, Math.max(0, cx / g.sw)), Math.min(1, Math.max(0, cy / g.sh)), z];
       const g2 = geo(v2);   // keep the stored focus on the clamped center so drags never feel stuck
       v2[0] = g2.cx / g2.sw; v2[1] = g2.cy / g2.sh;
-      if (ed.mode === "home") ed.o.home = v2; else ed.o.lock = v2;
+      if (ed.mode === "home" && !ed.home.only) ed.o.home = v2; else ed.o.lock = v2;
       draw();
     }
     const pan = (dx, dy) => setCrop((g, v) => { const k = frame.clientWidth / g.cw; return [g.cx - dx / k, g.cy - dy / k, v[2]]; });
@@ -2040,7 +2093,8 @@
     // open(seg, src, aspect w/h, home {on, rows, pos}: the Home Screen verse, done(newSeg))
     window.editPhoto = (seg, src, A, home, done) => {
       const o = parse(seg);
-      ed = { o, mode: "lock", A, home, done, nw: 0, nh: 0, t: 0 };
+      ed = { o, mode: home.only ? "home" : "lock", A, home, done, nw: 0, nh: 0, t: 0 };
+      document.querySelector("#pe .seg").style.visibility = home.only ? "hidden" : "";
       frame.style.aspectRatio = A;
       const now = new Date();
       $("pe-clock").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M/i, "");
