@@ -1158,6 +1158,18 @@
         + `&x-error=${encodeURIComponent(origin() + "/create?updated=0")}`;
   };
   let seenBefore = null;   // when each screen last fetched, so the home page can spot the new fetches
+  // after Apply now, Safari opens Lamp's Applying page in a new tab, which closes itself if it can and leaves this
+  // tab to show it: when this tab comes back into view, go there
+  function takeOver() {
+    const t = +localStorage.getItem("lampHandoff") || 0;
+    if (Date.now() - t > 2 * 60000) return;
+    localStorage.removeItem("lampHandoff");
+    location.href = "/?applying=1&from=tab";
+  }
+  // when it comes back into view, or the moment the new tab leaves word (iOS delivers that once this tab wakes)
+  addEventListener("visibilitychange", () => { if (!document.hidden) takeOver(); });
+  addEventListener("pageshow", (e) => { if (e.persisted) takeOver(); });   // back from Safari's page cache
+  addEventListener("storage", (e) => { if (e.key === "lampHandoff" && e.newValue) takeOver(); });
 
   function link(opts = {}) {
     const [w, h] = (opts.size || $("model").value).split("x");

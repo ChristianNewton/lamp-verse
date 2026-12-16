@@ -185,7 +185,9 @@ gets the link as its input and keeps it. Nothing is copied or pasted.
    `apply` → **Open URLs** `https://lamp.christiannewton.com/?applying=1` → **End If**. The site's
    **Apply now** sends the link followed by ` apply`; the morning automation sends nothing, so it never opens
    Safari. The Shortcut keeps running in the background (the Dynamic Island shows it), and the page checks off
-   the Lock Screen, then the Home Screen, as each picture is fetched (`/seen.json`). Get URLs from Input
+   the Lock Screen, then the Home Screen, as each picture is fetched (`/seen.json`), then shows a full-screen
+   "Your new look is on". After a minute without them it offers Try again and Help. Safari opens it in a new
+   tab, which hands over to the Lamp tab Apply now was tapped in and closes itself when Safari allows it. Get URLs from Input
    ignores the word, so the saved link stays clean. Older copies don't open Lamp; for them Apply now comes
    back when they finish (`x-callback-url`, `?updated=1`).
 3. **Get Wallpaper** set to the **Current** wallpaper. Then **Get Contents of URL** `Link` →

@@ -125,7 +125,7 @@
     border: 0; background: var(--raised); color: var(--ink); font: 500 16px var(--sans); cursor: pointer; flex: none; text-decoration: none; }
   .btn-2:hover { background: var(--active); }
   .btn-go { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 12px;
-    background: var(--wick); color: var(--on-wick); font: 400 20px var(--hand); text-decoration: none; flex: none; }
+    background: var(--wick); color: var(--on-wick); font: 400 20px var(--hand); text-decoration: none; flex: none; border: 0; cursor: pointer; }
   .btn-go:hover { background: #F8B57A; }
   .banner .x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--muted);
     display: grid; place-items: center; cursor: pointer; }
@@ -149,10 +149,35 @@
   .stepc b { display: block; font: 600 15px var(--sans); color: var(--ink); }
   .stepc small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
   .stepc.ok small { color: var(--ok); }
+  /* both screens set: a full-screen moment, in the page's own color so Safari's bars match */
+  .success { position: absolute; inset: 0; min-height: 100lvh; z-index: 30; display: grid; place-items: center;
+    padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom) + 100lvh - 100dvh);
+    background: inherit; animation: fade .35s ease-out; }
+  .succ-inner { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 420px; width: 100%; }
+  .succ-phones { display: flex; gap: 16px; justify-content: center; }
+  .succ-phones figure { margin: 0; width: min(34vw, 150px); }
+  .succ-phones img { display: block; width: 100%; aspect-ratio: 9 / 19.5; object-fit: cover; border-radius: 18px;
+    box-shadow: inset 0 0 0 1px var(--hair), 0 20px 40px -12px rgba(0,0,0,.7); background: #000;
+    animation: lift .7s cubic-bezier(.16,1,.3,1) both; }
+  .succ-phones figure + figure img { animation-delay: .12s; }
+  .succ-phones figcaption { margin-top: 8px; font: 500 13px var(--sans); color: var(--muted); }
+  .succ-check { width: 56px; height: 56px; margin: 28px 0 0; position: relative; border-radius: 50%; background: var(--ok);
+    display: grid; place-items: center; animation: pop .5s .45s cubic-bezier(.16,1,.3,1) both; }
+  .succ-check svg { width: 30px; height: 30px; fill: none; stroke: #0F1220; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .success h2 { margin: 16px 0 6px; font: 400 34px/1.15 var(--hand); color: var(--ink); }
+  .success p { margin: 0 0 24px; color: var(--muted); font-size: 16px; }
+  .success .btn-go { min-width: 200px; min-height: 52px; font-size: 22px; }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes lift { from { opacity: 0; transform: translateY(24px) scale(.94); } }
+  @media (prefers-reduced-motion: reduce) { .success, .succ-phones img, .succ-check { animation: none; } }
+  .apply-acts { display: flex; gap: 12px; }
+  .apply-acts > * { flex: 1; }
   .stepc .mini { position: relative; flex: none; width: 40px; aspect-ratio: 9 / 19.5; border-radius: 7px; overflow: hidden; background: #000;
     box-shadow: inset 0 0 0 1px var(--hair); }
   .stepc .mini img { width: 100%; height: 100%; object-fit: cover; display: block; transition: filter .5s; filter: saturate(.3) brightness(.6); }
   .stepc.ok .mini img { filter: none; }
+  .stepc.miss { opacity: 1; }
+  .stepc.miss small { color: var(--wick); }
   .stepc .state { position: absolute; inset: 0; display: grid; place-items: center; }
   .stepc.on .state::after { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3);
     border-top-color: #fff; animation: spin .8s linear infinite; }
@@ -191,6 +216,19 @@
   </div>
 </dialog>
 
+<div class="success" id="success" role="dialog" aria-modal="true" aria-labelledby="succ-title" hidden>
+  <div class="succ-inner">
+    <div class="succ-phones">
+      <figure><img id="succ-lock" alt="Your new Lock Screen"><figcaption>Lock Screen</figcaption></figure>
+      <figure><img id="succ-home" alt="Your new Home Screen"><figcaption>Home Screen</figcaption></figure>
+    </div>
+    <div class="succ-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 7"/></svg></div>
+    <h2 id="succ-title">Your new look is on</h2>
+    <p>Lock your phone to see it.</p>
+    <button class="btn-go" id="succ-done" type="button">Done</button>
+  </div>
+</div>
+
 <div class="banner apply" id="applying" role="status" aria-live="polite" hidden>
   <div class="apply-head">
     <p id="apply-text"><b>Applying your new look…</b></p>
@@ -200,6 +238,10 @@
   <div class="steps">
     <div class="stepc" id="st-lock"><span class="mini"><img alt=""><i class="state"></i></span><span><b>Lock Screen</b><small>Setting…</small></span></div>
     <div class="stepc" id="st-home"><span class="mini"><img alt=""><i class="state"></i></span><span><b>Home Screen</b><small>Next</small></span></div>
+  </div>
+  <div class="apply-acts" id="apply-acts" hidden>
+    <a class="btn-2" href="/create#setup">Help</a>
+    <a class="btn-go" id="apply-retry" href="#">Try again</a>
   </div>
 </div>
 
@@ -321,7 +363,7 @@
     img.src = mine ? `/w/${encodeURIComponent(mine)}/${w}x${h}` : "/verse.png?" + p;
     if (wid) $("use").hidden = !!mine;   // nothing to use: it's already yours
     const d = dayOf(n);
-    $("day").textContent = n === 0 ? "Today" : n === 1 ? "Yesterday"
+    $("day").textContent = mine ? "Your wallpaper" : n === 0 ? "Today" : n === 1 ? "Yesterday"
       : d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
     $("prev").disabled = n >= MAX_BACK;
     $("next").disabled = n === 0;
@@ -477,7 +519,10 @@
     localStorage.setItem("lampApply", JSON.stringify({ at: Date.now(), wid, seen: seenBefore }));
   }
 
-  // Applying: watch /seen.json until the Lock Screen, then the Home Screen, fetch the new look
+  // Applying: watch /seen.json until the Lock Screen, then the Home Screen, fetch the new look. Both normally land
+  // within 15 s; after 60 s it says what probably stopped it and offers Try again, but keeps watching quietly, so
+  // a screen that lands late still ticks off.
+  let watching = 0;
   function watchApply() {
     let rec = {}; try { rec = JSON.parse(localStorage.getItem("lampApply") || "{}"); } catch (e) {}
     const id = rec.wid || wid;
@@ -485,43 +530,101 @@
     const fresh = rec.at && Date.now() - rec.at < 5 * 60 * 1000;
     const base = fresh && rec.seen ? rec.seen : null;
     mine = id;   // the first show() draws your wallpaper
-    const box = $("applying"), lock = $("st-lock"), home = $("st-home");
+    const run = ++watching, box = $("applying"), lock = $("st-lock"), home = $("st-home");
+    const step = (el, cls, note) => { el.className = "stepc " + cls; el.querySelector("small").textContent = note; };
+    const say = (html) => { $("apply-text").innerHTML = html; };
     lock.querySelector("img").src = `/w/${encodeURIComponent(id)}`;
     home.querySelector("img").src = `/w/${encodeURIComponent(id)}/home`;
-    lock.className = "stepc on"; home.className = "stepc";
+    step(lock, "on", "Setting…"); step(home, "", "Next");
+    say("<b>Applying your new look…</b>");
+    $("apply-acts").hidden = true;
+    $("apply-retry").href = applyUrl(`${location.origin}/w/${id}`);
     box.hidden = false;
     const t0 = Date.now();
+    let slow = false, gaveUp = false;
     const gotIt = (seen, now, kind) => seen[kind] && (base ? seen[kind] !== base[kind]
       : (Date.parse(now) - Date.parse(seen[kind])) < 45000);   // no note from before: a fetch in the last moments
-    const tick = () => fetch(`/seen.json?id=${encodeURIComponent(id)}`, { cache: "no-store" }).then(r => r.json()).then(j => {
-      const seen = j.seen || {};
-      if (gotIt(seen, j.now, "lock screen") && !lock.classList.contains("ok")) {
-        lock.className = "stepc ok"; lock.querySelector("small").textContent = "Set";
-        home.className = "stepc on"; home.querySelector("small").textContent = "Setting…";
-      }
-      if (lock.classList.contains("ok") && gotIt(seen, j.now, "home screen")) {
-        home.className = "stepc ok"; home.querySelector("small").textContent = "Set";
-        $("apply-text").innerHTML = "<b>Your new look is on.</b> Lock your phone to see it.";
-        localStorage.removeItem("lampApply");
-        setTimeout(() => { box.hidden = true; }, 6000);
-        return;
-      }
-      if (Date.now() - t0 > 90000) {
-        $("apply-text").innerHTML = "<b>Still working?</b> Open Shortcuts to see how Lamp is doing.";
-        return;
-      }
-      setTimeout(tick, 800);
-    }).catch(() => setTimeout(tick, 1500));
+    const tick = () => {
+      if (run !== watching) return;   // Try again started a new watch
+      fetch(`/seen.json?id=${encodeURIComponent(id)}`, { cache: "no-store" }).then(r => r.json()).then(j => {
+        if (run !== watching) return;
+        const seen = j.seen || {}, lockOk = lock.classList.contains("ok");
+        if (!lockOk && gotIt(seen, j.now, "lock screen")) {
+          step(lock, "ok", "Set");
+          step(home, gaveUp ? "miss" : "on", gaveUp ? "Didn't update" : "Setting…");
+        }
+        if (lock.classList.contains("ok") && gotIt(seen, j.now, "home screen")) {
+          step(home, "ok", "Set");
+          say("<b>Your new look is on.</b> Lock your phone to see it.");
+          $("apply-acts").hidden = true;
+          localStorage.removeItem("lampApply");
+          setTimeout(() => {   // a beat to see the second tick, then the full-screen moment
+            if (run !== watching) return;
+            box.hidden = true;
+            $("succ-lock").src = lock.querySelector("img").src;
+            $("succ-home").src = home.querySelector("img").src;
+            $("success").hidden = false;
+          }, 900);
+          return;
+        }
+        const waited = Date.now() - t0, landed = lock.classList.contains("ok");
+        if (!gaveUp && waited > 60000) {
+          gaveUp = true;
+          if (!landed) step(lock, "miss", "Didn't update");
+          step(home, "miss", landed ? "Didn't update" : "Not reached");
+          say(landed ? "<b>Your Lock Screen is set,</b> but the Home Screen didn't update."
+            : "<b>Lamp didn't finish.</b> Open Shortcuts to see what stopped it. Your Lock Screen needs to be a Photos wallpaper.");
+          $("apply-acts").hidden = false;
+        } else if (!slow && !landed && waited > 20000) {
+          slow = true; say("<b>Taking a little longer…</b>");
+        } else if (!slow && landed && !gaveUp && waited > 20000) {
+          slow = true; say("<b>Applying your new look…</b> The Home Screen is taking a little longer.");
+        }
+        if (waited < 10 * 60000) setTimeout(tick, gaveUp ? 3000 : 800);   // after giving up, a slower quiet watch
+      }).catch(() => setTimeout(tick, 2000));
+    };
     tick();
   }
+  $("succ-done").onclick = () => { $("success").hidden = true; };
+  $("apply-retry").addEventListener("click", () => {
+    // the same as Apply now: note when each screen last fetched, then watch again
+    fetch(`/seen.json?id=${encodeURIComponent(mine || wid)}`).then(r => r.json()).then(j => {
+      localStorage.setItem("lampApply", JSON.stringify({ at: Date.now(), wid: mine || wid, seen: j.seen || {} }));
+      watchApply();
+    }).catch(() => {});
+  });
   $("apply-close").onclick = () => { $("applying").hidden = true; };
 
-  // opened by the Lamp Shortcut as it starts applying (version 3 on)
-  if (new URLSearchParams(location.search).get("applying")) {
+  // opened by the Lamp Shortcut as it starts applying (version 3 on). Safari opens it in a new tab; when Apply now
+  // was tapped in a Lamp tab moments ago, this tab hands over to that one and tries to close itself (Safari allows
+  // it for a tab just opened from another app). If it can't, it carries on here.
+  let handingOff = false;   // this is the new tab that left the word, not the one to take over
+  const qa = new URLSearchParams(location.search);
+  if (qa.get("applying")) {
     localStorage.setItem("lampOpensBack", "1");
     history.replaceState(null, "", "/");
+    let rec = {}; try { rec = JSON.parse(localStorage.getItem("lampApply") || "{}"); } catch (e) {}
+    if (!qa.get("from") && rec.at && Date.now() - rec.at < 3 * 60000) {
+      handingOff = true;
+      localStorage.setItem("lampHandoff", String(Date.now()));
+      try { window.close(); } catch (e) {}
+      setTimeout(() => localStorage.removeItem("lampHandoff"), 600);   // still open: this tab shows it after all
+    }
     watchApply();
   }
+  // the tab where Apply now was tapped: when Safari shows it again after the new tab closed, show Applying here
+  function takeOver() {
+    if (handingOff) return;
+    const t = +localStorage.getItem("lampHandoff") || 0;
+    if (Date.now() - t > 2 * 60000) return;
+    localStorage.removeItem("lampHandoff");
+    watchApply();
+    show(0);
+  }
+  // when it comes back into view, or the moment the new tab leaves word (iOS delivers that once this tab wakes)
+  addEventListener("visibilitychange", () => { if (!document.hidden) takeOver(); });
+  addEventListener("pageshow", (e) => { if (e.persisted) takeOver(); });   // back from Safari's page cache
+  addEventListener("storage", (e) => { if (e.key === "lampHandoff" && e.newValue) takeOver(); });
   // back from Apply now with an older Shortcut (Shortcuts opens /?updated=1 when it's done)
   const upd = new URLSearchParams(location.search).get("updated");
   if (upd) {
