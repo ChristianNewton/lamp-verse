@@ -33,27 +33,28 @@
     --hand: "Hand", "Bradley Hand", "Segoe Print", cursive; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--night); transition: background-color .8s; color: var(--ink); font-family: var(--sans); overflow: hidden; }
-  /* solid strips at the very top and bottom in the picture's own colors (set from the picture): Safari tints
-     its address and status bars from what touches the screen's edges */
-  .edge { position: fixed; left: 0; right: 0; height: 6px; transition: background-color .8s; pointer-events: none; }
-  .edge.t { top: 0; height: calc(6px + env(safe-area-inset-top)); } .edge.b { bottom: 0; }
+  /* Safari colors its status and address bars from a fixed element touching the screen's edge, else from the
+     page's background color. Nothing here is fixed (the page doesn't scroll, so absolute stays put), and the
+     background color is set from the picture, so the bars match it. */
+  body { position: relative; }
+  .back { position: absolute; inset: 0; overflow: hidden; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* today's verse, drawn by the server at this screen's size */
   /* the picture is a rounded card in the space above the buttons (--dock-top, measured), drawn at that size,
      so the verse is never under them; a blurred copy of it fills the screen behind */
-  #wall { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  #wall { position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
     height: calc(var(--dock-top, 70vh) - 22px - env(safe-area-inset-top)); width: var(--card);
     object-fit: cover; border-radius: 28px; opacity: 0; transition: opacity .5s;
     box-shadow: 0 18px 40px -12px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.06); }
   #wall.on { opacity: 1; }
-  #glow { position: fixed; inset: -60px; width: calc(100% + 120px); height: calc(100% + 120px); object-fit: cover;
+  #glow { position: absolute; inset: -60px; width: calc(100% + 120px); height: calc(100% + 120px); object-fit: cover;
     filter: blur(40px) brightness(.55) saturate(1.2); opacity: 0; transition: opacity .8s; }
   #glow.on { opacity: 1; }
-  #wait { position: fixed; inset: 0; display: grid; place-items: center; font: 400 18px var(--serif); color: #A7A3B8; }
+  #wait { position: absolute; inset: 0; display: grid; place-items: center; font: 400 18px var(--serif); color: #A7A3B8; }
   #wait[hidden] { display: none; }
 
-  .top { position: fixed; top: 0; left: 50%; transform: translateX(-50%); width: var(--card); display: flex; justify-content: space-between; align-items: center;
+  .top { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: var(--card); display: flex; justify-content: space-between; align-items: center;
     padding: calc(24px + env(safe-area-inset-top)) 18px 0; pointer-events: none; }
   .top > * { pointer-events: auto; }
   .brand { font: 600 20px var(--serif); letter-spacing: -.01em; text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45); color: #fff; text-decoration: none; }
@@ -61,7 +62,7 @@
   .btn.mine[hidden] { display: none; }
   .top a.small { font-size: 15px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45); }
 
-  .dock { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  .dock { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     width: var(--card); display: flex; flex-direction: column; gap: 10px; padding: 12px;
     border-radius: 24px; background: rgba(15, 18, 32, .55); backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
     box-shadow: 0 8px 30px rgba(0,0,0,.25), inset 0 0 0 1px rgba(255,255,255,.08); }
@@ -86,8 +87,7 @@
 <body>
 <h1 class="sr" id="verse-text">Today's verse</h1>
 <div id="wait" aria-hidden="true">Lighting the lamp…</div>
-<img id="glow" alt="" aria-hidden="true">
-<div class="edge t" id="edge-t"></div><div class="edge b" id="edge-b"></div>
+<div class="back" aria-hidden="true"><img id="glow" alt=""></div>
 <img id="wall" alt="">
 
 <div class="top">
@@ -149,15 +149,14 @@
   // browser's bars above and below match instead of staying navy
   function tint(img) {
     try {
-      const c = document.createElement("canvas"); c.width = 1; c.height = 8;
+      // the picture's average color, darkened like the blurred copy behind the card
+      const c = document.createElement("canvas"); c.width = c.height = 1;
       const x = c.getContext("2d", { willReadFrequently: true });
-      x.drawImage(img, 0, 0, 1, 8);
-      const px = (y) => { const d = x.getImageData(0, y, 1, 1).data;
-        return `rgb(${d.slice(0, 3).map(v => Math.round(Math.min(255, v * .55))).join(",")})`; };
-      const top = px(0), bottom = px(7);
-      $("edge-t").style.backgroundColor = top; $("edge-b").style.backgroundColor = bottom;
-      document.documentElement.style.backgroundColor = bottom; document.body.style.backgroundColor = bottom;
-      document.querySelector('meta[name="theme-color"]').content = top;
+      x.drawImage(img, 0, 0, 1, 1);
+      const d = x.getImageData(0, 0, 1, 1).data;
+      const col = `rgb(${[0, 1, 2].map(i => Math.round(d[i] * .55)).join(",")})`;
+      document.documentElement.style.backgroundColor = col; document.body.style.backgroundColor = col;
+      document.querySelector('meta[name="theme-color"]').content = col;
     } catch (e) {}
   }
   function lookFor(n, fresh) {
