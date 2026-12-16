@@ -382,6 +382,16 @@
   }
   @media (hover: none) { .btn:hover { background: var(--wick); } .btn-2:hover { background: var(--raised); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+  /* opening: the intro, the preview and the steps rise in one after another */
+  @keyframes enter { from { opacity: 0; transform: translateY(24px); } }
+  .intro > * , .stage, .step { animation: enter 1100ms var(--ease) both; }
+  .intro .verse { animation-delay: 80ms; }
+  .intro .cite { animation-delay: 140ms; }
+  .intro .lede { animation-delay: 200ms; }
+  .stage { animation-delay: 260ms; }
+  #look { animation-delay: 340ms; }
+  #setup { animation-delay: 420ms; }
+  @media (prefers-reduced-motion: reduce) { .intro > *, .stage, .step { animation: none; } }
 </style>
 <!-- Vercel Web Analytics (cookieless page views) and Speed Insights; turn both on in the Vercel project -->
 <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
@@ -1572,8 +1582,9 @@
     if (!prev) return saveState($("save-state").textContent);
     undoing = true;
     applySettings(JSON.parse(prev.s));
-    update();   // saves it (queueSave runs inside), and the banner says so, with Undo again if there's more
+    update();   // saves it quietly (queueSave runs inside); "Saved · Undo" up top still offers more
     undoing = false;
+    hideUpdate();
   };
   $("update-now").onclick = (e) => {
     if ($("update-now").classList.contains("wait")) return e.preventDefault();  // not saved yet
@@ -1605,7 +1616,7 @@
     if (JSON.stringify(settingsNow()) === lastSaved) return;
     saveState("Saving…", false);
     clearTimeout(saveTimer);
-    const byVisitor = booted;  // not the automatic resize when the page first opens on a phone
+    const byVisitor = booted && !undoing;  // not the automatic resize when the page first opens, nor an Undo (it closes the popup)
     const top = undoStack[undoStack.length - 1];
     if (byVisitor && !undoing && lastSaved && (!top || top.s !== lastSaved)) {
       undoStack.push({ s: lastSaved, t: Date.now() });
