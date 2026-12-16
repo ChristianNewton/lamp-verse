@@ -277,6 +277,13 @@
     font: 400 5cqw/1.35 var(--serif); text-align: center; color: rgba(255,255,255,.85); }
   #pe-frame .vz small { font: 500 3.4cqw var(--sans); letter-spacing: .12em; margin-top: 2.5cqw; opacity: .8; }
   #pe-sharp { visibility: hidden; }
+  #pe-verse { position: absolute; left: 6%; right: 6%; border: 1.5px dashed rgba(255,255,255,.75); border-radius: 14px;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1.6cqw; cursor: ns-resize;
+    background: rgba(0,0,0,.12); touch-action: none; transition: top .25s, height .25s; }
+  #pe-verse.drag { transition: none; background: rgba(0,0,0,.22); }
+  #pe-verse i { display: block; height: 2.2cqw; border-radius: 2cqw; background: rgba(255,255,255,.85); }
+  #pe-verse b { font: 600 3.2cqw var(--sans); letter-spacing: .08em; text-transform: uppercase; color: #fff; margin-top: 1.5cqw;
+    text-shadow: 0 1px 4px rgba(0,0,0,.5); }
   #pe .hint { color: rgba(255,255,255,.6); font-size: 13px; margin: 10px 0 0; min-height: 18px; padding: 0 20px; text-align: center; max-width: 520px; }
   #pe .hint button { border: 0; background: none; color: #fff; text-decoration: underline; font: inherit; cursor: pointer; padding: 0; }
   #pe-filters { display: flex; gap: 10px; overflow-x: auto; max-width: 100%; padding: 14px 16px 18px; box-sizing: border-box; scrollbar-width: none; }
@@ -1521,13 +1528,17 @@
 
   let saveTimer, lastSaved = "", booted = false;
   // Undo: what was saved before each round of changes, newest last. Undo puts the last one back (and saves it).
-  const undoStack = [];
-  let undoing = false;
+  const undoStack = [];   // [{s: saved settings as JSON, t: when}], newest last
+  let undoing = false;    // true only while Undo itself is saving, so that save isn't recorded as a step
   // kept on this device per wallpaper, so Undo still works after a reload or tomorrow
   const undoKey = () => "lampUndo:" + wid;
+  const UNDO_DAYS = 2;    // older steps are dropped: after that, "Undo" would bring back something long forgotten
   function keepUndo() { if (wid) try { localStorage.setItem(undoKey(), JSON.stringify(undoStack.slice(-30))); } catch {} }
   function loadUndo() {
-    try { undoStack.splice(0, undoStack.length, ...JSON.parse(localStorage.getItem(undoKey()) || "[]")); } catch {}
+    let kept = [];
+    try { kept = JSON.parse(localStorage.getItem(undoKey()) || "[]"); } catch {}
+    const since = Date.now() - UNDO_DAYS * 864e5;
+    undoStack.splice(0, undoStack.length, ...kept.filter(e => e && e.s && e.t > since));
   }
 
   // Any change to the wallpaper reaches the phone the next time Lamp runs (tomorrow morning).
@@ -1541,7 +1552,7 @@
     else if (iphone) $("update-text").innerHTML = lead + "Your phone gets the new look tomorrow morning, or now.";
     else $("update-text").innerHTML = lead + "Your phone gets the new look tomorrow morning. To see it now, tap <b>Lamp</b> in Shortcuts on your iPhone.";
     $("update-now").hidden = !iphone || !SHORTCUT_URL;
-    $("update-undo").hidden = !undoStack.length;
+    $("update-undo").hidden = !canUndo();
     $("update-now").classList.toggle("wait", !saved);
     $("update-now").setAttribute("aria-disabled", !saved);
     $("update-now").href = runUrl(myLink());
@@ -1554,12 +1565,15 @@
   $("update-close").onclick = hideUpdate;
   $("undo-link").onclick = () => $("update-undo").onclick();
   $("update-undo").onclick = () => {
-    const prev = undoStack.pop();
-    if (!prev) return;
+    const now = JSON.stringify(settingsNow());
+    let prev;
+    while (undoStack.length && (prev = undoStack.pop()).s === now) prev = null;   // skip steps that look like now
     keepUndo();
+    if (!prev) return saveState($("save-state").textContent);
     undoing = true;
-    applySettings(JSON.parse(prev));
-    update();   // saves it, and the banner says so (with Undo again if there's more to step back)
+    applySettings(JSON.parse(prev.s));
+    update();   // saves it (queueSave runs inside), and the banner says so, with Undo again if there's more
+    undoing = false;
   };
   $("update-now").onclick = (e) => {
     if ($("update-now").classList.contains("wait")) return e.preventDefault();  // not saved yet
@@ -1576,9 +1590,14 @@
     localStorage.setItem("lampId", wid);
     return j;
   }
+  // there's a step to go back to that isn't the same as what's on screen
+  function canUndo() {
+    const now = ready ? JSON.stringify(settingsNow()) : "";
+    return undoStack.some(e => e.s !== now);
+  }
   function saveState(text, ok = true) {
     $("save-state-wrap").hidden = !wid;
-    $("undo-wrap").hidden = !wid || !undoStack.length;
+    $("undo-wrap").hidden = !wid || !canUndo();
     $("save-state").textContent = text;
     $("save-state").className = ok ? "ok" : "";
   }
@@ -1587,12 +1606,12 @@
     saveState("Saving…", false);
     clearTimeout(saveTimer);
     const byVisitor = booted;  // not the automatic resize when the page first opens on a phone
-    if (byVisitor && !undoing && lastSaved && undoStack[undoStack.length - 1] !== lastSaved) {
-      undoStack.push(lastSaved);
+    const top = undoStack[undoStack.length - 1];
+    if (byVisitor && !undoing && lastSaved && (!top || top.s !== lastSaved)) {
+      undoStack.push({ s: lastSaved, t: Date.now() });
       if (undoStack.length > 30) undoStack.shift();
       keepUndo();
     }
-    undoing = false;
     if (byVisitor) offerUpdate(false);
     saveTimer = setTimeout(() => saveNow(false)
       .then(() => { saveState("Saved"); if (byVisitor) offerUpdate(true); if ($("ical").value.trim()) update(); })
@@ -1823,10 +1842,19 @@
   // Up to five photos ("id.id.id"): the wallpaper uses a different one each morning, in turn.
   const PHOTO_MAX = 5, photoPreview = {};
   const photoSrc = (seg) => (!seg.includes(":") && photoPreview[seg]) || `/verse.png?theme=photo&photo=${seg}&screen=home&w=600&h=1300`;
-  const photoOriginal = (seg) => { const id = seg.split(":")[0]; return photoPreview[id] || `/photo?id=${id}`; };
+  const pidOf = (seg) => seg.split(/[:@]/)[0];
+  const photoOriginal = (seg) => { const id = pidOf(seg); return photoPreview[id] || `/photo?id=${id}`; };
+  // the editor asks the server where the verse lands on this photo with these settings (spot=1)
+  function spotUrl(seg) {
+    const [pw, ph] = phoneSize.split("x").map(Number), u = new URL(link({ noAgenda: true }));
+    for (const k of ["homephoto", "place", "fill", "format"]) u.searchParams.delete(k);
+    u.searchParams.set("theme", "photo"); u.searchParams.set("photo", seg); u.searchParams.set("spot", "1");
+    u.searchParams.set("w", Math.round(pw / 3)); u.searchParams.set("h", Math.round(ph / 3));
+    return "/verse.png?" + u.searchParams;
+  }
   function editPhotoAt(i) {
     const list = photoId.split("."), [pw, ph] = phoneSize.split("x").map(Number);
-    const home = { on: $("homepassage-on").checked, rows: +homeRows || 3, pos: homePos || "top" };
+    const home = { on: $("homepassage-on").checked, rows: +homeRows || 3, pos: homePos || "top", spot: spotUrl };
     window.editPhoto(list[i], photoOriginal(list[i]), pw / ph, home, (seg) => {
       list[i] = seg; setPhoto(list.join(".")); theme = "photo"; update();
     });
@@ -1834,7 +1862,7 @@
   function setPhoto(ids, previewUrl) {
     photoId = ids;
     const list = ids ? ids.split(".") : [];
-    if (previewUrl && list.length) photoPreview[list[list.length - 1].split(":")[0]] = previewUrl;
+    if (previewUrl && list.length) photoPreview[pidOf(list[list.length - 1])] = previewUrl;
     let b = $("themes").querySelector('[data-theme="photo"]');
     if (list.length && !b) { addSwatch("photo", ""); b = $("themes").querySelector('[data-theme="photo"]'); b.hidden = false; b.classList.remove("extra"); }
     if (b) { b.hidden = !list.length; if (list.length) b.querySelector(".chip").style.background = `url(${photoSrc(list[0])}) center/cover`; }
@@ -1920,7 +1948,7 @@
     $("photo-state").textContent = "Uploading…";
     try {
       const id = await uploadPhoto(file), have = photoId ? photoId.split(".") : [];
-      let at = have.findIndex(s => s.split(":")[0] === id);
+      let at = have.findIndex(s => pidOf(s) === id);
       if (at < 0) { at = Math.min(have.length, PHOTO_MAX - 1); have.splice(at, PHOTO_MAX, id); }
       setPhoto(have.join("."));
       theme = "photo";
@@ -2055,6 +2083,8 @@
   <div id="pe-frame" tabindex="0" aria-label="Photo framing. Drag to move, pinch or scroll to zoom, arrow keys to move">
     <img id="pe-img" alt=""><img id="pe-sharp" alt="">
     <div class="ov" id="pe-lock"><div class="date" id="pe-date"></div><div class="clock" id="pe-clock"></div></div>
+    <div id="pe-verse" hidden role="slider" tabindex="0" aria-label="Where the verse goes. Drag up or down">
+      <i style="width:78%"></i><i style="width:86%"></i><i style="width:64%"></i><b id="pe-verse-label">Calmest spot</b></div>
     <div class="ov" id="pe-home" hidden></div>
   </div>
   <p class="hint" id="pe-hint"></p>
@@ -2070,10 +2100,11 @@
                      ["warm", "Warm"], ["cool", "Cool"], ["fade", "Faded"]];
     const CSS = { "": "none", bw: "grayscale(1)", noir: "grayscale(1) contrast(1.4) brightness(.85)", duotone: "url(#pf-duotone)",
                   wash: "url(#pf-wash)", warm: "url(#pf-warm)", cool: "url(#pf-cool)", fade: "contrast(.8) saturate(.8) brightness(1.08)" };
-    const parse = (s) => { const p = s.split(":"), c = (i) => [p[i] / 100, p[i + 1] / 100, p[i + 2] / 100];
-      return { id: p[0], f: p[1] || "", lock: p.length >= 5 ? c(2) : null, home: p.length === 8 ? c(5) : null }; };
+    const parse = (s) => { const [main, at] = s.split("@"), p = main.split(":"), c = (i) => [p[i] / 100, p[i + 1] / 100, p[i + 2] / 100];
+      return { id: p[0], f: p[1] || "", lock: p.length >= 5 ? c(2) : null, home: p.length === 8 ? c(5) : null, vy: at ? at / 100 : null }; };
     const str = (o) => { const c = (v) => v.map(n => Math.round(n * 100)).join(":"), lock = c(o.lock || [.5, .5, 1]);
-      return !o.f && lock === "50:50:100" && !o.home ? o.id : `${o.id}:${o.f}:${lock}` + (o.home ? ":" + c(o.home) : ""); };
+      return (!o.f && lock === "50:50:100" && !o.home ? o.id : `${o.id}:${o.f}:${lock}` + (o.home ? ":" + c(o.home) : ""))
+        + (o.vy ? "@" + Math.round(o.vy * 100) : ""); };
     window.photoLook = parse;
     let ed = null;   // { i, o, mode, nw, nh, t, A, done }
     const frame = $("pe-frame"), img = $("pe-img"), sharp = $("pe-sharp");
@@ -2119,6 +2150,7 @@
       Object.assign(img.style, box, { filter: home ? `${f}blur(${frame.clientWidth / 40}px) brightness(.78)` : (f || "none") });
       Object.assign(sharp.style, box, { filter: `${f}brightness(.78)`, visibility: home && ed.home.on ? "visible" : "hidden" });
       if (home) homeOverlay();
+      verseBox();
       $("pe-name").textContent = FILTERS.find(f => f[0] === ed.o.f)[1];
       for (const b of $("pe-filters").children) b.setAttribute("aria-pressed", b.dataset.f === ed.o.f);
       for (const b of document.querySelectorAll("#pe .seg button")) b.setAttribute("aria-pressed", b.dataset.mode === ed.mode);
@@ -2128,8 +2160,57 @@
       else if (ed.mode === "home" && ed.o.home) {
         h.innerHTML = 'Framed on its own. <button type="button">Match the Lock Screen</button>';
         h.querySelector("button").onclick = () => { ed.o.home = null; draw(); };
-      } else h.textContent = ed.mode === "home" ? "Same framing as the Lock Screen. Drag or zoom to frame it on its own." : "Drag to move. Pinch or scroll to zoom.";
+      } else if (ed.mode === "lock" && ed.o.vy) {
+        h.innerHTML = 'Verse pinned where you put it. <button type="button">Back to the calmest spot</button>';
+        h.querySelector("button").onclick = () => { ed.o.vy = null; draw(); };
+      } else h.textContent = ed.mode === "home" ? "Same framing as the Lock Screen. Drag or zoom to frame it on its own."
+        : "Drag to move the photo. Drag the dashed box to move the verse.";
       if (ed.mode === "home" && ed.home.on) h.append(" Sharp where the verse sits; soft behind your apps.");
+    }
+    // Lock Screen: where the verse goes. The server says (spot=1), for this framing and the visitor's settings;
+    // dragging the box pins it there instead ("@NN" on the photo).
+    let spotTimer, spot = null, spotFor = "";
+    // keep the whole verse below the clock and above the bottom edge (as the server does)
+    const clampVy = (v) => { const half = spot ? (spot.bottom - spot.top) / 2 : 0.1;
+      return Math.min(0.85, 0.94 - half, Math.max(0.15, 0.25 + half, v)); };
+    function verseBox() {
+      const box = $("pe-verse"), show = ed.mode === "lock" && !ed.home.only && !!ed.home.spot;
+      box.hidden = !show || !spot;
+      if (!show) return;
+      const key = str({ ...ed.o, vy: ed.o.vy });
+      if (key !== spotFor && !box.classList.contains("drag")) {
+        clearTimeout(spotTimer);
+        spotTimer = setTimeout(async () => {
+          try {
+            const j = await (await fetch(ed.home.spot(key))).json();
+            if (j.top != null && ed) { spot = j; spotFor = key; verseBox(); }
+          } catch {}
+        }, 350);
+      }
+      if (!spot) return;
+      const hgt = spot.bottom - spot.top, mid = ed.o.vy ? clampVy(ed.o.vy) : (spot.top + spot.bottom) / 2;
+      box.style.top = ((mid - hgt / 2) * 100 - 2) + "%"; box.style.height = (hgt * 100 + 4) + "%";
+      $("pe-verse-label").textContent = ed.o.vy ? "Your spot" : "Calmest spot";
+    }
+    {
+      const box = $("pe-verse");
+      let y0 = 0, v0 = 0;
+      box.onpointerdown = (e) => {
+        e.stopPropagation(); box.setPointerCapture(e.pointerId); box.classList.add("drag");
+        y0 = e.clientY; v0 = ed.o.vy ?? (spot.top + spot.bottom) / 2;
+      };
+      box.onpointermove = (e) => {
+        if (!box.classList.contains("drag")) return;
+        ed.o.vy = clampVy(v0 + (e.clientY - y0) / frame.clientHeight);
+        draw();
+      };
+      box.onpointerup = box.onpointercancel = () => { box.classList.remove("drag"); draw(); };
+      box.onkeydown = (e) => {
+        const d = { ArrowUp: -0.02, ArrowDown: 0.02 }[e.key];
+        if (!d || !spot) return;
+        e.preventDefault(); e.stopPropagation();
+        ed.o.vy = clampVy((ed.o.vy ?? (spot.top + spot.bottom) / 2) + d); draw();
+      };
     }
     function setCrop(fn) {   // fn(clamped center px, window) -> [x, y, zoom]
       const v = cur(), g = geo(v);
@@ -2172,6 +2253,7 @@
     window.editPhoto = (seg, src, A, home, done) => {
       const o = parse(seg);
       ed = { o, mode: home.only ? "home" : "lock", A, home, done, nw: 0, nh: 0, t: 0 };
+      spot = null; spotFor = "";
       document.querySelector("#pe .seg").style.visibility = home.only ? "hidden" : "";
       frame.style.aspectRatio = A;
       const now = new Date();

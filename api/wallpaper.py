@@ -979,7 +979,15 @@ def _photo_filter(img, name):
 
 def _photo_spec(seg):
     """One photo in a link: "id", "id:filter:x:y:zoom" (focus x/y as 0-100 % of the photo, zoom 100-300 %),
-    or that plus ":x:y:zoom" again for a different Home Screen framing. -> (id, filter, crop, home_crop)"""
+    or that plus ":x:y:zoom" again for a different Home Screen framing; then optionally "@NN": where the
+    visitor pinned the verse (its middle, NN % down the screen) instead of the calmest spot.
+    -> (id, filter, crop, home_crop, verse_y or None)"""
+    seg, _, at = seg.partition("@")
+    vy = min(85, max(15, int(at))) / 100 if at.isdigit() else None
+    return _photo_spec0(seg) + (vy,)
+
+
+def _photo_spec0(seg):
     parts = seg.split(":")
     if len(parts) in (5, 8) and PHOTO_RE.match(parts[0]):
         f = parts[1] if parts[1] in PHOTO_FILTERS else ""
@@ -2106,13 +2114,13 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
-           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, photo_look=None, veil=False, font=None,
+           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, photo_look=None, veil=False, spot=False, font=None,
            textsize=None, place="auto", context=None, lastweek=None, fill=False, home_rows=3,
            home_pos="top", tint=False, tint_only=False, agenda=None):
     arts = ART
     if photo:  # the visitor's own photo: centered, or framed and filtered as they chose (photo_look)
         theme = "_photo"
-        crop, filt, hcrop = photo_look or (None, "", None)
+        crop, filt, hcrop, _vy = photo_look or (None, "", None, None)
         crop = hcrop if home and hcrop else crop
         arts = dict(ART, _photo=lambda w, h, rng: _art_photo(io.BytesIO(photo), w, h, rng, center=True, crop=crop, filt=filt))
     if night and theme in NIGHT_OF:  # light styles swap to a dark one; others are dimmed below
@@ -2246,15 +2254,24 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
     if textsize in ("small", "large"):  # scale the drawn verse about its center
         size = int(size * _scale_text(masks, w, box, 0.84 if textsize == "small" else 1.2))
     dy = _place_band(masks, band, w, h, int(h * top), band_y, layout) if band else 0
-    if photo and not home:  # the visitor's own photo: move the verse (and band) to its calmest stretch
+    vy = photo_look[3] if photo and photo_look else None
+    if photo and not home:  # the visitor's own photo: move the verse (and band) to its calmest stretch,
         lo, hi = int(h * max(top, 0.27)), int(h * (0.80 if band else min(bottom, 0.82)))
-        sh = _calm_shift(img, masks, dx, w, h, lo, hi)
+        ink = _ink(masks)
+        if vy and ink:  # or to where they pinned it in the editor (kept on the screen)
+            sh = int(vy * h - (ink[1] + ink[3]) / 2)
+            sh = max(int(h * max(0.25, top - 0.05)) - ink[1], min(int(h * 0.94) - ink[3], sh))  # below the clock
+        else:
+            sh = _calm_shift(img, masks, dx, w, h, lo, hi)
         if sh:
             for k_, m in masks.items():
                 moved = Image.new("L", m.size, 0)
                 moved.paste(m, (0, sh))
                 masks[k_] = moved
             dy += sh
+    if spot:  # spot=1 (the photo editor): just where the verse ends up, as fractions of the height
+        ink = _ink(masks)
+        return {"top": round(ink[1] / h, 4), "bottom": round(ink[3] / h, 4), "pinned": bool(vy)} if ink else {}
     if dx:  # move the column into the middle of the wide picture
         for k, m in masks.items():
             wide = Image.new("L", (full_w, h), 0)
@@ -3629,26 +3646,26 @@ def build(qs):
     if theme == "photo":  # the visitor's own photos (up to five, "id.id.id"): a different one each morning
         specs = [sp for sp in map(_photo_spec, q.get("photo", "").split(".")) if sp[0]][:PHOTO_MAX]
         for i in range(len(specs)):  # today's, or the next one that's still there
-            pid, filt, crop, hcrop = specs[(seed + i) % len(specs)]
+            pid, filt, crop, hcrop, vy = specs[(seed + i) % len(specs)]
             try:
                 photo = load_photo(pid)
             except Exception as e:  # noqa: BLE001
                 print("lamp: photo unavailable:", repr(e))
             if photo:
-                photo_look = (crop, filt, hcrop)
+                photo_look = (crop, filt, hcrop, vy)
                 break
         if not photo:
             theme = "dark"
     if q.get("screen") == "home" and HOMEPHOTO_RE.match(q.get("homephoto", "")):
         # a photo of their own just for the Home Screen; the Lock Screen keeps its style
-        pid, filt, crop, _ = _photo_spec(q["homephoto"])
+        pid, filt, crop, _, _ = _photo_spec(q["homephoto"])
         try:
             data = load_photo(pid)
         except Exception as e:  # noqa: BLE001
             data = None
             print("lamp: home photo unavailable:", repr(e))
         if data:
-            theme, photo, photo_look = "photo", data, (crop, filt, None)
+            theme, photo, photo_look = "photo", data, (crop, filt, None, None)
 
     # widgets=1 pushes the verse down below the row of Lock Screen widgets under the clock
     top = _num(q.get("top"), 0.40 if q.get("widgets") == "1" else 0.30, 0.1, 0.55, float)
@@ -3673,6 +3690,8 @@ def build(qs):
     midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
     ttl = int((midnight - now).total_seconds())
 
+    if q.get("spot") == "1" and not clear:
+        opts["spot"] = True
     draw = _render_clear if clear else render
     if q.get("screen") == "home" and q.get("homepassage") != "1":  # the verse on the Home Screen is opt-in
         return draw("", "", home=True, **opts), ttl
@@ -4021,7 +4040,7 @@ def clean_settings(raw):
 
 PHOTO_RE = re.compile(r"^[a-f0-9]{16}$")
 PHOTO_MAX = 5  # photos one wallpaper can rotate through
-_PSEG = r"[a-f0-9]{16}(:[a-z]{0,8}(:\d{1,3}:\d{1,3}:\d{3}){1,2})?"  # an id, or id:filter:x:y:zoom (_photo_spec)
+_PSEG = r"[a-f0-9]{16}(:[a-z]{0,8}(:\d{1,3}:\d{1,3}:\d{3}){1,2})?(@\d{1,2})?"  # an id, or id:filter:x:y:zoom (_photo_spec)
 PHOTOS_RE = re.compile(r"^%s(\.%s){0,%d}$" % (_PSEG, _PSEG, PHOTO_MAX - 1))
 HOMEPHOTO_RE = re.compile(r"^[a-f0-9]{16}(:[a-z]{0,8}:\d{1,3}:\d{1,3}:\d{3})?$")  # homephoto=: one photo, Home Screen only
 # Photos are the big things in storage (up to ~500 KB each), so they go once nobody uses them:
@@ -4123,7 +4142,7 @@ def save_settings(raw, wid=None, ip=""):
     _redis("SET", f"w:{wid}", json.dumps(settings), "EX", KEEP)
     if settings.get("photo") and settings.get("theme") == "photo":
         for seg in settings["photo"].split("."):
-            _keep_photo(seg.split(":")[0], saved=True)  # now someone's wallpaper: keep them
+            _keep_photo(re.split("[:@]", seg)[0], saved=True)  # now someone's wallpaper: keep them
     if settings.get("homephoto"):
         _keep_photo(settings["homephoto"].split(":")[0], saved=True)
     return wid
@@ -4540,6 +4559,8 @@ class handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
             png, ttl = build(qs)
+            if isinstance(png, dict):  # spot=1: where the verse lands, for the photo editor
+                return self._send(200, json.dumps(png).encode(), cache="public, max-age=0, s-maxage=300")
             count_static(qs, self.headers)
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg" if png[:2] == b"\xff\xd8" else "image/png")

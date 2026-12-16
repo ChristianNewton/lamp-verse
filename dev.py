@@ -113,6 +113,12 @@ class Dev(SimpleHTTPRequestHandler):
             self.wfile.write(body)
         elif u.path in ("/verse.png", "/api/wallpaper"):
             png, _ = wallpaper.build(urllib.parse.parse_qs(u.query))
+            if isinstance(png, dict):  # spot=1, as in wallpaper.handler
+                png = json.dumps(png).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                return self.wfile.write(png)
             wallpaper.count_static(urllib.parse.parse_qs(u.query), self.headers)
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg" if png[:2] == b"\xff\xd8" else "image/png")
