@@ -14,7 +14,8 @@ https://lamp.christiannewton.com/verse.png?theme=dark&tz=America/Phoenix&w=1206&
 and an iOS Shortcut automation fetches it every morning and sets it as the lock screen.
 
 ## How it works
-- `public/index.html`: the landing page (pick iPhone, timezone and style; copy the link; Shortcut steps).
+- `public/index.html`: the home page: today's verse in a random style, earlier days, and a way into the builder.
+- `public/create.html` (`/create`): the builder (pick a device, timezone and style; copy the link; Shortcut steps). Old `/?edit=` links forward here.
 - `api/wallpaper.py`: a Vercel Python function. It gets today's verse from the
   [YouVersion Platform API](https://developers.youversion.com) (`/v1/verse-of-the-days/{day}`, then
   `/v1/bibles/{id}/passages/{passage}`) and draws the PNG with Pillow.

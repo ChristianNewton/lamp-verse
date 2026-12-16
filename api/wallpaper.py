@@ -4199,7 +4199,7 @@ def personal(wid, what, base, size=""):
     if what == "json":
         lock = links["night"] if links["night"] and _is_evening(settings) else links["lock"]
         return {"id": wid, "settings": settings, "lock": lock, "home": links["home"],
-                "night": links["night"], "link": f"{base}/w/{wid}", "edit": f"{base}/?edit={wid}"}
+                "night": links["night"], "link": f"{base}/w/{wid}", "edit": f"{base}/create?edit={wid}"}
     if what == "home":  # the night version's Home Screen too, so the pair matches after dark
         return links["night"] + "&screen=home" if links["night"] and _is_evening(settings) else links["home"]
     return links["night"] if links["night"] and _is_evening(settings) else links["lock"]
@@ -4455,7 +4455,7 @@ class handler(BaseHTTPRequestHandler):
             wid = save_settings(body.get("settings") or {}, body.get("id") or None, ip)
             _loaded.pop(wid, None)
             base = _base(self.headers)
-            out = {"id": wid, "link": f"{base}/w/{wid}", "edit": f"{base}/?edit={wid}"}
+            out = {"id": wid, "link": f"{base}/w/{wid}", "edit": f"{base}/create?edit={wid}"}
             self._send(200, json.dumps(out).encode())
         except KeyError:
             self._send(404, b'{"error": "not found"}')

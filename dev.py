@@ -72,8 +72,10 @@ class Dev(SimpleHTTPRequestHandler):
                 wid, what = wid[:-5], "json"
             self.path = "/api/wallpaper?" + urllib.parse.urlencode({"wid": wid, "what": what, "size": size})
             return wallpaper.handler.do_GET(self)
-        if u.path == "/update":  # same rewrite as vercel.json: the landing page, opened at the update steps
-            self.path = "/index.html"
+        if u.path == "/update":  # same rewrite as vercel.json: the builder, opened at the update steps
+            self.path = "/create.html"
+        if u.path == "/create":  # same rewrite as vercel.json: the builder (the home page is today's verse)
+            self.path = "/create.html"
         if u.path == "/photo":  # same rewrite as vercel.json (GET: the photo itself, for the editor)
             self.path = "/api/wallpaper?upload=1&" + u.query
             return wallpaper.handler.do_GET(self)

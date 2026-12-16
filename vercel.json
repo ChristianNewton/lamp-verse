@@ -79,7 +79,11 @@
     },
     {
       "source": "/update",
-      "destination": "/index.html"
+      "destination": "/create.html"
+    },
+    {
+      "source": "/create",
+      "destination": "/create.html"
     }
   ],
   "functions": {

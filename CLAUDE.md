@@ -37,7 +37,9 @@ Two deployables: a static page and one Python serverless function.
   query flags that `vercel.json` rewrites map onto: `/verse.png`, `/home.png`, `/versions.json`,
   `/status.json`, `/themes.json`, `/history.json`, `/verse.json`, `/today.json`, `/w/<id>…`, `/save`, `/photo`, `/qr.png`, `/stats.json`, `/seen.json` (setup check: `count_pull` records each screen's last fetch),
   `/warm` (daily cron). `fonts/` and `backgrounds/` are bundled via `includeFiles`.
-- **`public/index.html`**: the whole site in one file (inline CSS/JS, no build step). It builds wallpaper
+- **`public/index.html`**: the home page: today's verse full screen in a random photo and layout, a day back at a
+  time (up to 30), as Surprise me draws it (the builder's default), with "Build my own" into the builder. It forwards `?edit=`, `?look=` and `?theme=` links to `/create`.
+- **`public/create.html`** (served at `/create` and `/update`): the builder, the whole site in one file (inline CSS/JS, no build step). It builds wallpaper
   links with `link()`, autosaves settings to a personal `/w/<id>`, and shows per-device setup steps.
   `public/history.html` is the past-verses album; `public/link.html` (footer link) builds fixed dashboard links from a pasted one; `public/health.html` reads `/status.json?health=1` (`_health_note` records); `public/stats.html` reads `/stats.json` (`count_pull`/`count_static` tally per day; `links_for` adds `via=w` so saved links aren't counted twice); `public/shortcut.json` holds the Shortcut's iCloud link and
   version number (bump both when shipping a new Shortcut, see README).
@@ -51,7 +53,7 @@ by abbreviation against what the key is licensed for (`resolve`, `available_vers
 
 ### Personal links
 `SETTINGS` is the whitelist/validator for saved options and `LINK_ORDER` the canonical query order; a new
-URL option must be added to both, plus `link()` in `index.html`. `/w/<id>` redirects to the CDN-cached
+URL option must be added to both, plus `link()` in `create.html`. `/w/<id>` redirects to the CDN-cached
 `/verse.png` for those settings; `personal(wid, what, base, size)` overrides `w`/`h` for `/w/<id>/<WxH>` (iPad/Mac).
 Saved `ical` links (up to 4, a color each via `_cal_colors`) draw a 3-day hour grid beside the verse on Mac sizes, and today's list in the band on phones with `calphone` (`agenda=<id>`, looked up
 server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis REST (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`), else `LAMP_STORE_FILE`.
@@ -74,9 +76,9 @@ server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis RE
 6. `random` theme/layout use `_daily()`: a shuffled deck per cycle that never repeats yesterday; Surprise me's photos
    are kept in season (`in_season`, `SEASON_ONLY`, flipped for southern time zones). An uploaded photo moves the verse
    to its calmest stretch (`_calm_shift`). Its look (crop focus/zoom, a `PHOTO_FILTERS` filter, an optional Home Screen crop) rides in the
-   `photo` param (`_photo_spec`); `homephoto` puts one on the Home Screen only. The site's editor (`editPhoto` in `index.html`) mirrors `_art_photo`'s crop math and the filters as SVG/CSS.
+   `photo` param (`_photo_spec`); `homephoto` puts one on the Home Screen only. The site's editor (`editPhoto` in `create.html`) mirrors `_art_photo`'s crop math and the filters as SVG/CSS.
 
-### Page conventions (`index.html`)
+### Page conventions (`create.html`)
 `BASIC_THEMES`/`BASIC_LAYOUTS` are what the main rows show; `RETIRED` hides legacy drawn styles from pickers
 (old links still render). `device()`/`otherDevice()` distinguish phone vs iPad/Mac; the saved wallpaper keeps
 the phone size (`phoneSize`) and other devices use `/w/<id>/<WxH>`. `IDEAS` is the "Start from an idea" gallery. "Share my look" builds `/?look=1&…` from `LOOK_KEYS` only (never photos, notes,
