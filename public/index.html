@@ -32,7 +32,9 @@
     --card: min(720px, calc(100vw - 20px));   /* the picture and the buttons share this width */
     --hand: "Hand", "Bradley Hand", "Segoe Print", cursive; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--night); transition: background-color .8s; color: var(--ink); font-family: var(--sans); overflow: hidden; }
+  /* the page runs on under Safari's bottom search bar (100lvh), so the bar floats over the page's own color
+     instead of Safari filling a strip of its own there; the panel keeps to the part you can see (100dvh) */
+  html, body { margin: 0; height: 100%; min-height: 100lvh; background: var(--night); color: var(--ink); font-family: var(--sans); overflow: hidden; }
   /* Safari colors its status and address bars from a fixed element touching the screen's edge, else from the
      page's background color. Nothing here is fixed (the page doesn't scroll, so absolute stays put), and the
      background color is set from the picture, so the bars match it. */
@@ -58,7 +60,7 @@
   .btn.mine[hidden] { display: none; }
   .top a.small { font-size: 15px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45); }
 
-  .dock { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  .dock { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom) + 100lvh - 100dvh); transform: translateX(-50%);
     width: var(--card); display: flex; flex-direction: column; gap: 10px; padding: 12px;
     border-radius: 24px; background: rgba(15, 18, 32, .55); backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
     box-shadow: 0 8px 30px rgba(0,0,0,.25), inset 0 0 0 1px rgba(255,255,255,.08); }
