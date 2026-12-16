@@ -2114,7 +2114,7 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
-           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, photo_look=None, veil=False, spot=False, font=None,
+           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, photo_look=None, spot=False, font=None,
            textsize=None, place="auto", context=None, lastweek=None, fill=False, home_rows=3,
            home_pos="top", tint=False, tint_only=False, agenda=None):
     arts = ART
@@ -2278,17 +2278,6 @@ def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, 
             wide.paste(m, (dx, 0))
             masks[k] = wide
         w = full_w
-    if veil and theme in arts:  # veil=1: a soft, blurred band across the photo behind the verse (and band)
-        ink = ImageChops.lighter(ImageChops.lighter(masks["main"], masks["sub"]), masks["accent"]).getbbox()
-        if ink:
-            pad, feather = int(h * 0.045), int(h * 0.05)
-            mask = Image.new("L", (w, h), 0)
-            mask.paste(255, (0, max(0, ink[1] - pad), w, min(h, ink[3] + pad)))
-            mask = mask.filter(ImageFilter.GaussianBlur(feather))
-            soft = img.filter(ImageFilter.GaussianBlur(w / 45))
-            light_text = sum(_hex(fg_c)) >= 380
-            soft = Image.blend(soft, Image.new("RGB", (w, h), "#000000" if light_text else "#ffffff"), 0.32)
-            img = Image.composite(soft, img, mask)
     if shadow:  # soft dark halo so light text stays readable over busy art
         union = ImageChops.lighter(ImageChops.lighter(masks["main"], masks["sub"]), masks["accent"])
         halo = union.filter(ImageFilter.GaussianBlur(max(size, 20) * 0.28)).point(lambda v: int(v * 0.42))
@@ -3679,7 +3668,6 @@ def build(qs):
     if not note and q.get("ask") == "1":  # one question to think about today, under the verse
         note = QUESTIONS[seed % len(QUESTIONS)]
     opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo, photo_look=photo_look,
-                veil=q.get("veil") == "1",
                 font=q.get("font") if q.get("font") in FONT_CHOICES else None,
                 textsize=q.get("textsize") if q.get("textsize") in ("small", "large") else None,
                 place=q.get("place") if q.get("place") in ("left", "center", "right") else "auto",
@@ -3970,7 +3958,6 @@ SETTINGS = {
     "layout": lambda v: v in LAYOUTS or v == "random",
     "photo": lambda v: bool(PHOTOS_RE.match(v)),
     "homephoto": lambda v: bool(HOMEPHOTO_RE.match(v)),
-    "veil": lambda v: v == "1",
     "ask": lambda v: v == "1",
     "font": lambda v: v in FONT_CHOICES,
     "textsize": lambda v: v in ("small", "large"),
@@ -4006,7 +3993,7 @@ SETTINGS = {
 }
 # Link parameter order, matching the landing page, so identical choices share one cached image.
 LINK_ORDER = ["theme", "photo", "homephoto", "tz", "w", "h", "version", "layout", "font", "textsize", "place", "fill", "widgets", "top", "period", "season",
-              "verses", "plan", "cal", "note", "ask", "days", "homepassage", "homerows", "homepos", "tint", "veil", "fg", "accent", "bg"]
+              "verses", "plan", "cal", "note", "ask", "days", "homepassage", "homerows", "homepos", "tint", "fg", "accent", "bg"]
 
 
 def _valid_tz(v):

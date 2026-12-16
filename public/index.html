@@ -456,8 +456,6 @@
             <button class="link-btn" type="button" id="hp-clear" hidden>Match the Lock Screen</button>
             <span class="help" id="hp-state" aria-live="polite"></span>
           </div>
-          <label class="switch-row" id="veil-row" hidden><span>Soften behind the verse<small>A gentle blur and shade behind the words, for busy photos</small></span>
-            <input type="checkbox" class="switch" id="veil-on"></label>
           <div id="all-themes" hidden></div>
         </div>
 
@@ -1168,7 +1166,6 @@
     }
     const days = daysValue();
     if (days) p.set("days", days);
-    if ($("veil-on").checked && !PLAIN.includes(t)) p.set("veil", "1");
     if (opts.mode) p.set("mode", opts.mode);
     if (opts.format) { p.set("format", opts.format); p.delete("w"); p.delete("h"); p.delete("top"); }
     if ($("colors-on").checked) for (const c of ["fg", "accent", "bg"]) if (colors[c]) p.set(c, $(c).value.slice(1));
@@ -1214,7 +1211,6 @@
     const hasHome = device() !== "mac";  // a Mac has only the desktop
     $("homepassage-group").hidden = !hasHome;
     $("hp-row").hidden = !hasHome;
-    $("veil-row").hidden = PLAIN.includes(theme);
     $("home-opts").hidden = !hasHome || !$("homepassage-on").checked;
     document.querySelectorAll("#homerows button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === homeRows));
     document.querySelectorAll("#homepos button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === homePos));
@@ -1301,7 +1297,7 @@
     pick.selected = true;
     modelChanged(pick === detectedOpt[k]);
   }));
-  for (const id of ["version", "widgets-on", "tz", "week-on", "ask-on", "veil-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
+  for (const id of ["version", "widgets-on", "tz", "week-on", "ask-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
   document.querySelectorAll("#screens button").forEach(b => (b.onclick = () => { screen = b.dataset.s; update(); }));
   document.querySelectorAll("#homerows button").forEach(b => (b.onclick = () => { homeRows = b.dataset.r; update(); }));
   document.querySelectorAll("#homepos button").forEach(b => (b.onclick = () => { homePos = b.dataset.p; update(); }));
@@ -1352,7 +1348,7 @@
   // (photos, notes, calendars, own verses, time zone, size). Opened by someone with their own wallpaper,
   // it goes on top of theirs, with Undo ready.
   const LOOK_KEYS = ["theme", "layout", "font", "textsize", "place", "fill", "widgets", "period", "season", "cal", "ask",
-                     "days", "homepassage", "homerows", "homepos", "tint", "veil", "fg", "accent", "bg", "night", "version", "plan"];
+                     "days", "homepassage", "homerows", "homepos", "tint", "fg", "accent", "bg", "night", "version", "plan"];
   function lookParams() {
     const o = settingsNow(), p = new URLSearchParams({ look: "1" });
     for (const k of LOOK_KEYS) if (o[k] && !(k === "theme" && o[k] === "photo")) p.set(k, o[k]);
@@ -1516,7 +1512,6 @@
     document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
     $("note").value = st.note || "";
     $("ask-on").checked = st.ask === "1";
-    $("veil-on").checked = st.veil === "1";
     $("ical").value = (st.ical || "").split(/\s+/).join("\n");
     $("calphone-on").checked = st.calphone === "1";
     setDays(st.days);
