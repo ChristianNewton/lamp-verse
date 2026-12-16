@@ -115,7 +115,13 @@
   .banner .x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--muted);
                display: grid; place-items: center; cursor: pointer; }
   .banner .x:hover { color: var(--ink); background: var(--active); }
-  body.has-banner .mini { bottom: calc(100px + env(safe-area-inset-bottom)); }
+  body.has-banner .mini { bottom: calc(var(--banner-h, 88px) + 24px + env(safe-area-inset-bottom)); }  /* stays above it */
+  @media (max-width: 600px) {  /* phones: words across the top, buttons in a row beneath, so it stays short */
+    .banner { flex-wrap: wrap; row-gap: 8px; padding: 12px; }
+    .banner p { order: -2; flex: 1 1 calc(100% - 56px); padding-left: 4px; }
+    .banner .x { order: -1; margin: -6px -4px 0 0; align-self: flex-start; }
+    .banner .btn, .banner .btn-2 { flex: 1; }
+  }
   body.has-banner footer { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
   @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
 
@@ -1549,6 +1555,10 @@
     }
   }
   function hideUpdate() { $("update-banner").hidden = true; document.body.classList.remove("has-banner"); }
+  // the small preview rides above the popup, however tall it is
+  if (window.ResizeObserver) new ResizeObserver(([e]) => {
+    if (e.contentRect.height) document.body.style.setProperty("--banner-h", Math.ceil(e.target.offsetHeight) + "px");
+  }).observe($("update-banner"));
   $("update-close").onclick = hideUpdate;
   $("undo-link").onclick = () => $("update-undo").onclick();
   $("update-undo").onclick = () => {
