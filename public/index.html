@@ -37,20 +37,16 @@
      page's background color. Nothing here is fixed (the page doesn't scroll, so absolute stays put), and the
      background color is set from the picture, so the bars match it. */
   body { position: relative; }
-  .back { position: absolute; inset: 0; overflow: hidden; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* today's verse, drawn by the server at this screen's size */
   /* the picture is a rounded card in the space above the buttons (--dock-top, measured), drawn at that size,
-     so the verse is never under them; a blurred copy of it fills the screen behind */
+     so the verse is never under them; the page around it is the picture's own color, darkened */
   #wall { position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
     height: calc(var(--dock-top, 70vh) - 22px - env(safe-area-inset-top)); width: var(--card);
     object-fit: cover; border-radius: 28px; opacity: 0; transition: opacity .5s;
     box-shadow: 0 18px 40px -12px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.06); }
   #wall.on { opacity: 1; }
-  #glow { position: absolute; inset: -60px; width: calc(100% + 120px); height: calc(100% + 120px); object-fit: cover;
-    filter: blur(40px) brightness(.55) saturate(1.2); opacity: 0; transition: opacity .8s; }
-  #glow.on { opacity: 1; }
   #wait { position: absolute; inset: 0; display: grid; place-items: center; font: 400 18px var(--serif); color: #A7A3B8; }
   #wait[hidden] { display: none; }
 
@@ -87,7 +83,6 @@
 <body>
 <h1 class="sr" id="verse-text">Today's verse</h1>
 <div id="wait" aria-hidden="true">Lighting the lamp…</div>
-<div class="back" aria-hidden="true"><img id="glow" alt=""></div>
 <img id="wall" alt="">
 
 <div class="top">
@@ -149,7 +144,7 @@
   // browser's bars above and below match instead of staying navy
   function tint(img) {
     try {
-      // the picture's average color, darkened like the blurred copy behind the card
+      // the picture's average color, darkened: the page and the browser's bars are this one solid color
       const c = document.createElement("canvas"); c.width = c.height = 1;
       const x = c.getContext("2d", { willReadFrequently: true });
       x.drawImage(img, 0, 0, 1, 1);
@@ -186,11 +181,10 @@
     img.onload = () => {
       if (mySeq !== seq) return;   // a newer day or look was asked for meanwhile
       $("wall").classList.remove("on");
-      $("glow").classList.remove("on");
       tint(img);
       setTimeout(() => {
-        $("wall").src = $("glow").src = img.src;
-        $("wall").classList.add("on"); $("glow").classList.add("on"); $("wait").hidden = true;
+        $("wall").src = img.src;
+        $("wall").classList.add("on"); $("wait").hidden = true;
       }, $("wall").src ? 180 : 0);
     };
     img.onerror = () => { if (mySeq === seq) $("wait").textContent = "Today's verse couldn't load. Try again in a minute."; };
