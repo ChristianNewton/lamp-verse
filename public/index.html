@@ -138,6 +138,29 @@
     .banner .btn-2, .banner .btn-go { flex: 1; }
   }
   @keyframes rise { from { opacity: 0; transform: translate(-50%, 16px); } }
+  /* Applying: the Lock Screen, then the Home Screen, each checked off as the phone fetches it */
+  .banner.apply { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 12px 14px 16px; }
+  .apply-head { display: flex; align-items: center; gap: 12px; }
+  .apply-head p { flex: 1; }
+  .steps { display: flex; gap: 12px; }
+  .stepc { flex: 1; display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; background: var(--active);
+    opacity: .55; transition: opacity .4s; }
+  .stepc.on, .stepc.ok { opacity: 1; }
+  .stepc b { display: block; font: 600 15px var(--sans); color: var(--ink); }
+  .stepc small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .stepc.ok small { color: var(--ok); }
+  .stepc .mini { position: relative; flex: none; width: 40px; aspect-ratio: 9 / 19.5; border-radius: 7px; overflow: hidden; background: #000;
+    box-shadow: inset 0 0 0 1px var(--hair); }
+  .stepc .mini img { width: 100%; height: 100%; object-fit: cover; display: block; transition: filter .5s; filter: saturate(.3) brightness(.6); }
+  .stepc.ok .mini img { filter: none; }
+  .stepc .state { position: absolute; inset: 0; display: grid; place-items: center; }
+  .stepc.on .state::after { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3);
+    border-top-color: #fff; animation: spin .8s linear infinite; }
+  .stepc.ok .state::after { content: "✓"; width: 22px; height: 22px; border-radius: 50%; background: var(--ok); color: #0F1220;
+    font: 700 13px/22px var(--sans); text-align: center; animation: pop .35s cubic-bezier(.16,1,.3,1); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pop { from { transform: scale(.3); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .stepc.on .state::after { animation-duration: 2.4s; } }
 </style>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
@@ -167,6 +190,18 @@
     <div class="read" id="ctx-body"></div>
   </div>
 </dialog>
+
+<div class="banner apply" id="applying" role="status" aria-live="polite" hidden>
+  <div class="apply-head">
+    <p id="apply-text"><b>Applying your new look…</b></p>
+    <button class="x" id="apply-close" type="button" aria-label="Dismiss">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="steps">
+    <div class="stepc" id="st-lock"><span class="mini"><img alt=""><i class="state"></i></span><span><b>Lock Screen</b><small>Setting…</small></span></div>
+    <div class="stepc" id="st-home"><span class="mini"><img alt=""><i class="state"></i></span><span><b>Home Screen</b><small>Next</small></span></div>
+  </div>
+</div>
 
 <div class="banner" id="done" role="status" hidden>
   <p id="done-text"><b>Saved.</b> Your phone gets this look tomorrow morning, or now.</p>
@@ -400,9 +435,8 @@
       await save({ ...j.settings, theme, layout });
       const iphone = /iPhone/.test(navigator.userAgent);
       $("done-run").hidden = !iphone;
-      // when the Shortcut finishes, Shortcuts brings you back here to say so
-      $("done-run").href = `shortcuts://x-callback-url/run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(`${location.origin}/w/${wid}`)}`
-        + `&x-success=${encodeURIComponent(location.origin + "/?updated=1")}&x-error=${encodeURIComponent(location.origin + "/?updated=0")}`;
+      $("done-run").href = applyUrl(`${location.origin}/w/${wid}`);
+      if (iphone) noteSeen();
       $("done-text").innerHTML = "<b>Saved.</b> " + (iphone ? "Your phone gets this look tomorrow morning, or now."
         : "Your wallpaper gets this look the next time Lamp runs.");
       $("done-undo").hidden = false;
@@ -418,9 +452,71 @@
     $("done").hidden = true;
   };
   $("done-close").onclick = () => { $("done").hidden = true; };
-  $("done-run").addEventListener("click", () => setTimeout(() => { $("done").hidden = true; }, 300));
+  $("done-run").addEventListener("click", () => { markApply(); setTimeout(() => { $("done").hidden = true; }, 300); });
 
-  // back from Apply now (Shortcuts opens /?updated=1 when it's done)
+  // Apply now. The Lamp Shortcut (version 3 on) opens /?applying=1 first when Lamp started it (its input ends in
+  // " apply"; the morning automation sends nothing), then sets the wallpaper in the background. Older copies come
+  // back when they finish instead (x-callback, /?updated=1). Once a phone has opened /?applying=1, it skips that.
+  function applyUrl(link) {
+    const run = `run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(link + " apply")}`;
+    return localStorage.getItem("lampOpensBack") ? `shortcuts://${run}`
+      : `shortcuts://x-callback-url/${run}&x-success=${encodeURIComponent(location.origin + "/?updated=1")}`
+        + `&x-error=${encodeURIComponent(location.origin + "/?updated=0")}`;
+  }
+  // before leaving for Shortcuts: when each screen last fetched, so the new fetches stand out
+  let seenBefore = null;
+  function noteSeen() {
+    fetch(`/seen.json?id=${encodeURIComponent(wid)}`).then(r => r.json()).then(j => { seenBefore = j.seen || {}; }).catch(() => {});
+  }
+  function markApply() {
+    localStorage.setItem("lampApply", JSON.stringify({ at: Date.now(), wid, seen: seenBefore }));
+  }
+
+  // Applying: watch /seen.json until the Lock Screen, then the Home Screen, fetch the new look
+  function watchApply() {
+    let rec = {}; try { rec = JSON.parse(localStorage.getItem("lampApply") || "{}"); } catch (e) {}
+    const id = rec.wid || wid;
+    if (!id) return;
+    const fresh = rec.at && Date.now() - rec.at < 5 * 60 * 1000;
+    const base = fresh && rec.seen ? rec.seen : null;
+    const box = $("applying"), lock = $("st-lock"), home = $("st-home");
+    lock.querySelector("img").src = `/w/${encodeURIComponent(id)}`;
+    home.querySelector("img").src = `/w/${encodeURIComponent(id)}/home`;
+    lock.className = "stepc on"; home.className = "stepc";
+    box.hidden = false;
+    const t0 = Date.now();
+    const gotIt = (seen, now, kind) => seen[kind] && (base ? seen[kind] !== base[kind]
+      : (Date.parse(now) - Date.parse(seen[kind])) < 45000);   // no note from before: a fetch in the last moments
+    const tick = () => fetch(`/seen.json?id=${encodeURIComponent(id)}`, { cache: "no-store" }).then(r => r.json()).then(j => {
+      const seen = j.seen || {};
+      if (gotIt(seen, j.now, "lock screen") && !lock.classList.contains("ok")) {
+        lock.className = "stepc ok"; lock.querySelector("small").textContent = "Set";
+        home.className = "stepc on"; home.querySelector("small").textContent = "Setting…";
+      }
+      if (lock.classList.contains("ok") && gotIt(seen, j.now, "home screen")) {
+        home.className = "stepc ok"; home.querySelector("small").textContent = "Set";
+        $("apply-text").innerHTML = "<b>Your new look is on.</b> Lock your phone to see it.";
+        localStorage.removeItem("lampApply");
+        setTimeout(() => { box.hidden = true; }, 6000);
+        return;
+      }
+      if (Date.now() - t0 > 90000) {
+        $("apply-text").innerHTML = "<b>Still working?</b> Open Shortcuts to see how Lamp is doing.";
+        return;
+      }
+      setTimeout(tick, 800);
+    }).catch(() => setTimeout(tick, 1500));
+    tick();
+  }
+  $("apply-close").onclick = () => { $("applying").hidden = true; };
+
+  // opened by the Lamp Shortcut as it starts applying (version 3 on)
+  if (new URLSearchParams(location.search).get("applying")) {
+    localStorage.setItem("lampOpensBack", "1");
+    history.replaceState(null, "", "/");
+    watchApply();
+  }
+  // back from Apply now with an older Shortcut (Shortcuts opens /?updated=1 when it's done)
   const upd = new URLSearchParams(location.search).get("updated");
   if (upd) {
     $("toast").innerHTML = upd === "1" ? '<span style="color:var(--ok)">✓</span> Your wallpaper is updated' : "Lamp couldn't set your wallpaper";

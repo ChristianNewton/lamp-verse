@@ -1149,8 +1149,15 @@
   const runUrl = (l) => `shortcuts://run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`;
   // Apply now: the same, but when the Shortcut finishes, Shortcuts opens this page again (x-success), which
   // says the wallpaper is updated (x-error: that it didn't)
-  const updateUrl = (l) => `shortcuts://x-callback-url/run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l)}`
-    + `&x-success=${encodeURIComponent(origin() + "/create?updated=1")}&x-error=${encodeURIComponent(origin() + "/create?updated=0")}`;
+  // The Lamp Shortcut (version 3 on) opens Lamp's home page first when Lamp started it (the input ends in " apply"),
+  // which shows the Lock Screen and then the Home Screen being set; older copies come back here when they finish.
+  const updateUrl = (l) => {
+    const run = `run-shortcut?name=Lamp&input=text&text=${encodeURIComponent(l + " apply")}`;
+    return localStorage.getItem("lampOpensBack") ? `shortcuts://${run}`
+      : `shortcuts://x-callback-url/${run}&x-success=${encodeURIComponent(origin() + "/create?updated=1")}`
+        + `&x-error=${encodeURIComponent(origin() + "/create?updated=0")}`;
+  };
+  let seenBefore = null;   // when each screen last fetched, so the home page can spot the new fetches
 
   function link(opts = {}) {
     const [w, h] = (opts.size || $("model").value).split("x");
@@ -1574,6 +1581,7 @@
     $("update-now").classList.toggle("wait", !saved);
     $("update-now").setAttribute("aria-disabled", !saved);
     $("update-now").href = updateUrl(myLink());
+    if (saved && iphone) fetch(`/seen.json?id=${encodeURIComponent(wid)}`).then(r => r.json()).then(j => { seenBefore = j.seen || {}; }).catch(() => {});
     if ($("update-banner").hidden) {
       $("update-banner").hidden = false;
       document.body.classList.add("has-banner");
@@ -1603,6 +1611,7 @@
   };
   $("update-now").onclick = (e) => {
     if ($("update-now").classList.contains("wait")) return e.preventDefault();  // not saved yet
+    localStorage.setItem("lampApply", JSON.stringify({ at: Date.now(), wid, seen: seenBefore }));
     setTimeout(hideUpdate, 300);
   };
   async function saveNow(create) {

@@ -40,7 +40,7 @@ Two deployables: a static page and one Python serverless function.
 - **`public/index.html`**: the home page: today's verse full screen in a random photo and layout, a day back at a
   time (up to 30), as Surprise me draws it (the builder's default), with "Build my own" into the builder; a
   translation picker, the verses around it (`/verse.json?context=4`), Save this picture, and "Use this look" (POSTs
-  `/save` for this device's `lampId`). Apply now on both pages uses Shortcuts' x-callback-url back to `?updated=1`. It forwards `?edit=`, `?look=` and `?theme=` links to `/create`.
+  `/save` for this device's `lampId`). Apply now sends the link plus ` apply`: Shortcut v3 opens `/?applying=1` first, and the page ticks off the Lock Screen then Home Screen from `/seen.json`; older copies come back via x-callback-url (`?updated=1`). It forwards `?edit=`, `?look=` and `?theme=` links to `/create`.
 - **`public/create.html`** (served at `/create` and `/update`): the builder, the whole site in one file (inline CSS/JS, no build step). It builds wallpaper
   links with `link()`, autosaves settings to a personal `/w/<id>`, and shows per-device setup steps.
   `public/history.html` is the past-verses album; `public/link.html` (footer link) builds fixed dashboard links from a pasted one; `public/health.html` reads `/status.json?health=1` (`_health_note` records); `public/stats.html` reads `/stats.json` (`count_pull`/`count_static` tally per day; `links_for` adds `via=w` so saved links aren't counted twice); `public/shortcut.json` holds the Shortcut's iCloud link and

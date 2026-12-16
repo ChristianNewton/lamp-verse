@@ -17,8 +17,9 @@ and an iOS Shortcut automation fetches it every morning and sets it as the lock 
 - `public/index.html`: the home page: today's verse as Surprise me draws it, earlier days, Another look, a translation
   picker, the verses around it (tap the picture), Save this picture, and Build my own. On a device with a saved
   wallpaper, Use this look puts the photo and layout on it (Undo, and Apply now on iPhone).
-- Apply now runs the Shortcut through `shortcuts://x-callback-url/run-shortcut` with `x-success`/`x-error`
-  back to the page (`?updated=1` / `?updated=0`), which says whether the wallpaper was set.
+- Apply now runs the Shortcut with the link plus ` apply`. Shortcut version 3 opens `/?applying=1` first and the
+  page shows the Lock Screen, then the Home Screen, being set. Until a phone has done that once, Apply now uses
+  `shortcuts://x-callback-url/run-shortcut` with `x-success`/`x-error` back to the page (`?updated=1` / `0`).
 - `public/create.html` (`/create`): the builder (pick a device, timezone and style; copy the link; Shortcut steps). Old `/?edit=` links forward here.
 - `api/wallpaper.py`: a Vercel Python function. It gets today's verse from the
   [YouVersion Platform API](https://developers.youversion.com) (`/v1/verse-of-the-days/{day}`, then
@@ -180,6 +181,13 @@ gets the link as its input and keeps it. Nothing is copied or pasted.
    **Otherwise**, **Show Alert** "Open lamp.christiannewton.com and tap Run Lamp now" and **Stop This
    Shortcut**. Reading URLs out of the file, not the file itself, means an empty or stray file can't
    reach **Get Contents of URL**.
+   **Back to Lamp while it works (version 3):** right after this If, add **If** Shortcut Input **contains**
+   `apply` → **Open URLs** `https://lamp.christiannewton.com/?applying=1` → **End If**. The site's
+   **Apply now** sends the link followed by ` apply`; the morning automation sends nothing, so it never opens
+   Safari. The Shortcut keeps running in the background (the Dynamic Island shows it), and the page checks off
+   the Lock Screen, then the Home Screen, as each picture is fetched (`/seen.json`). Get URLs from Input
+   ignores the word, so the saved link stays clean. Older copies don't open Lamp; for them Apply now comes
+   back when they finish (`x-callback-url`, `?updated=1`).
 3. **Get Wallpaper** set to the **Current** wallpaper. Then **Get Contents of URL** `Link` →
    **Set Wallpaper Photo**: Lock Screen, with its **Wallpaper** field set to the **Wallpaper** variable
    from Get Wallpaper (not one picked from your own list, which doesn't exist on anyone else's phone),
@@ -188,7 +196,7 @@ gets the link as its input and keeps it. Nothing is copied or pasted.
 5. **Update check** (last, so the wallpaper is already set if it fails): **Get Contents of URL**
    `https://lamp.christiannewton.com/shortcut.json` → **Get Dictionary Value** `version` → **Get Numbers
    from Input** (Dictionary Value; without it, **If** only offers "has any value") → **If** Numbers **is
-   greater than** `2` (this Shortcut's own version): **Show Notification** "A new
+   greater than** `3` (this Shortcut's own version): **Show Notification** "A new
    Lamp is ready. Open lamp.christiannewton.com/update to get it."
 
 **Shipping a new Shortcut:** bump the number in step 5 (e.g. to `3`), share it, then in
