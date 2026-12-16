@@ -156,10 +156,22 @@
   .succ-inner { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 420px; width: 100%; }
   .succ-phones { display: flex; gap: 16px; justify-content: center; }
   .succ-phones figure { margin: 0; width: min(34vw, 150px); }
-  .succ-phones img { display: block; width: 100%; aspect-ratio: 9 / 19.5; object-fit: cover; border-radius: 18px;
-    box-shadow: inset 0 0 0 1px var(--hair), 0 20px 40px -12px rgba(0,0,0,.7); background: #000;
+  /* the two screens as they'll look: the clock on the Lock Screen, stand-in apps on the Home Screen (as the builder) */
+  .succ-phones .scr { position: relative; container-type: inline-size; aspect-ratio: 1206 / 2622; border-radius: 18px;
+    overflow: hidden; background: #000; box-shadow: inset 0 0 0 1px var(--hair), 0 20px 40px -12px rgba(0,0,0,.7);
     animation: lift .7s cubic-bezier(.16,1,.3,1) both; }
-  .succ-phones figure + figure img { animation-delay: .12s; }
+  .succ-phones figure + figure .scr { animation-delay: .12s; }
+  .succ-phones img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .s-date { position: absolute; top: 9%; left: 0; right: 0; text-align: center; font: 600 5.6cqw var(--sans); color: rgba(255,255,255,.88); }
+  .s-clock { position: absolute; top: 12.5%; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.94);
+    font: 600 22cqw/1 var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .s-apps { position: absolute; inset: 0; }
+  .s-apps .row { position: absolute; left: 7%; right: 7%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 9%; }
+  .s-apps .row.empty { visibility: hidden; }
+  .s-apps i, .s-dock i { aspect-ratio: 1; border-radius: 24%; background: rgba(255,255,255,.34);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .s-dock { position: absolute; left: 4%; right: 4%; bottom: 2.4%; padding: 3.2% 4%; border-radius: 12cqw;
+    background: rgba(255,255,255,.14); display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 9%; }
   .succ-phones figcaption { margin-top: 8px; font: 500 13px var(--sans); color: var(--muted); }
   .succ-check { width: 56px; height: 56px; margin: 28px 0 0; position: relative; border-radius: 50%; background: var(--ok);
     display: grid; place-items: center; animation: pop .5s .45s cubic-bezier(.16,1,.3,1) both; }
@@ -219,8 +231,12 @@
 <div class="success" id="success" role="dialog" aria-modal="true" aria-labelledby="succ-title" hidden>
   <div class="succ-inner">
     <div class="succ-phones">
-      <figure><img id="succ-lock" alt="Your new Lock Screen"><figcaption>Lock Screen</figcaption></figure>
-      <figure><img id="succ-home" alt="Your new Home Screen"><figcaption>Home Screen</figcaption></figure>
+      <figure><div class="scr"><img id="succ-lock" alt="Your new Lock Screen">
+        <div class="s-date" id="succ-date"></div><div class="s-clock" id="succ-clock">9:41</div></div>
+        <figcaption>Lock Screen</figcaption></figure>
+      <figure><div class="scr"><img id="succ-home" alt="Your new Home Screen">
+        <div class="s-apps" id="succ-apps" aria-hidden="true"></div><div class="s-dock" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
+        <figcaption>Home Screen</figcaption></figure>
     </div>
     <div class="succ-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 7"/></svg></div>
     <h2 id="succ-title">Your new look is on</h2>
@@ -564,6 +580,10 @@
             box.hidden = true;
             $("succ-lock").src = lock.querySelector("img").src;
             $("succ-home").src = home.querySelector("img").src;
+            const now = new Date();
+            $("succ-date").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+            $("succ-clock").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
+            succApps(id);
             $("success").hidden = false;
           }, 900);
           return;
@@ -585,6 +605,17 @@
       }).catch(() => setTimeout(tick, 2000));
     };
     tick();
+  }
+  // stand-in apps in six rows like an iPhone, minus the ones kept clear for the verse (as the builder draws them)
+  function succApps(id) {
+    const draw = (st = {}) => {
+      const k = st.homerows === "2" ? 2 : 3, pos = st.homepos || "top";
+      const first = st.homepassage !== "1" ? 9 : { top: 0, middle: (6 - k) >> 1, bottom: 6 - k }[pos] ?? 0;
+      $("succ-apps").innerHTML = [0, 1, 2, 3, 4, 5].map(r =>
+        `<div class="row${r >= first && r < first + k ? " empty" : ""}" style="top:${(9.8 + r * 11.6).toFixed(1)}%">${"<i></i>".repeat(4)}</div>`).join("");
+    };
+    draw();
+    fetch(`/w/${encodeURIComponent(id)}.json`, { cache: "no-store" }).then(r => r.json()).then(j => draw(j.settings)).catch(() => {});
   }
   $("succ-done").onclick = () => { $("success").hidden = true; };
   $("apply-retry").addEventListener("click", () => {
