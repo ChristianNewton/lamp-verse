@@ -951,17 +951,67 @@ if os.path.isdir(BG_DIR):
             _add_photos(os.path.join(BG_DIR, _g), _g)
 
 
-def _art_photo(path, w, h, rng, center=False):
+# Color filters for the visitor's own photos, like the iPhone's Lock Screen styles. The site's editor
+# previews them with matching SVG/CSS filters (keep the two in step).
+PHOTO_FILTERS = {
+    "bw": "Black & White", "noir": "Noir", "duotone": "Duotone", "wash": "Color Wash",
+    "warm": "Warm", "cool": "Cool", "fade": "Faded",
+}
+_TONES = {"duotone": ("#1d2b53", "#f6d6b8"), "wash": ("#0f3b4c", "#bfe3ea")}
+
+
+def _photo_filter(img, name):
+    from PIL import ImageEnhance, ImageOps
+    if name in ("bw", "noir"):
+        img = img.convert("L").convert("RGB")
+        if name == "noir":
+            img = ImageEnhance.Brightness(ImageEnhance.Contrast(img).enhance(1.4)).enhance(0.85)
+    elif name in _TONES:
+        img = ImageOps.colorize(img.convert("L"), *_TONES[name])
+    elif name in ("warm", "cool"):
+        r_, g_, b_ = img.split()
+        kr, kb = (1.08, 0.88) if name == "warm" else (0.9, 1.08)
+        img = Image.merge("RGB", (r_.point(lambda v: min(255, int(v * kr))), g_, b_.point(lambda v: min(255, int(v * kb)))))
+    elif name == "fade":
+        img = ImageEnhance.Brightness(ImageEnhance.Color(ImageEnhance.Contrast(img).enhance(0.8)).enhance(0.8)).enhance(1.08)
+    return img
+
+
+def _photo_spec(seg):
+    """One photo in a link: "id", "id:filter:x:y:zoom" (focus x/y as 0-100 % of the photo, zoom 100-300 %),
+    or that plus ":x:y:zoom" again for a different Home Screen framing. -> (id, filter, crop, home_crop)"""
+    parts = seg.split(":")
+    if len(parts) in (5, 8) and PHOTO_RE.match(parts[0]):
+        f = parts[1] if parts[1] in PHOTO_FILTERS else ""
+
+        def crop(x, y, z):
+            return min(100, max(0, int(x))) / 100, min(100, max(0, int(y))) / 100, min(300, max(100, int(z))) / 100
+        try:
+            return parts[0], f, crop(*parts[2:5]), (crop(*parts[5:8]) if len(parts) == 8 else None)
+        except ValueError:
+            return parts[0], f, None, None
+    return (seg, "", None, None) if PHOTO_RE.match(seg) else (None, "", None, None)
+
+
+def _art_photo(path, w, h, rng, center=False, crop=None, filt=""):
     """A portrait slice of a photo, a different slice each day if the photo is wider than a phone.
     Small photos get a touch of blur and grain so upscaling doesn't show. Text color follows the
-    photo's brightness."""
+    photo's brightness. crop=(x, y, zoom): the visitor's own framing (focus point and zoom); filt: a
+    PHOTO_FILTERS style."""
     src = Image.open(path).convert("RGB")
     # trim the edges first: screenshots and exports often carry a 1-2 px border, which turns into
     # a visible line once a small photo is stretched to phone size
     t = max(3, round(min(src.size) * 0.012))
     src = src.crop((t, t, src.width - t, src.height - t))
     sw, sh = src.size
-    if sw / sh > w / h:
+    if crop:  # the largest w:h window, made smaller by the zoom, centered on the focus point (kept inside)
+        fx, fy, z = crop
+        cw, ch = (sh * w / h, sh) if sw / sh > w / h else (sw, sw * h / w)
+        cw, ch = cw / z, ch / z
+        cx = min(max(fx * sw, cw / 2), sw - cw / 2)
+        cy = min(max(fy * sh, ch / 2), sh - ch / 2)
+        src = src.crop((round(cx - cw / 2), round(cy - ch / 2), round(cx + cw / 2), round(cy + ch / 2)))
+    elif sw / sh > w / h:
         cw = int(sh * w / h)
         x = (sw - cw) // 2 if center else int(rng.uniform(0, sw - cw))
         src = src.crop((x, 0, x + cw, sh))
@@ -973,6 +1023,8 @@ def _art_photo(path, w, h, rng, center=False):
     img = src.resize((w, h), Image.BICUBIC)
     if scale > 2:
         img = _grain(img.filter(ImageFilter.GaussianBlur(w / 250)), 9)
+    if filt:
+        img = _photo_filter(img, filt)
     mid = img.crop((0, int(h * 0.3), w, int(h * 0.86))).resize((1, 1), Image.BOX).getpixel((0, 0))
     light = sum(mid) / 3 > 150
     return img, ("#1c1a18" if light else "#f4f2ee"), ("#4a453f" if light else "#c9c6c0"), not light
@@ -2054,13 +2106,15 @@ NIGHT_OF = {"light": "dark", "sepia": "night", "linen": "dark", "easter": "adven
 
 def render(text, ref, w=1206, h=2622, theme="dark", bg=None, fg=None, top=0.30, seed=0,
            layout="classic", accent=None, home=False, day=None, extras=(), note="", night=False,
-           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, font=None,
+           period_week=False, bottom=0.86, series="", band_bottom=0.74, photo=None, photo_look=None, font=None,
            textsize=None, place="auto", context=None, lastweek=None, fill=False, home_rows=3,
            home_pos="top", tint=False, tint_only=False, agenda=None):
     arts = ART
-    if photo:  # the visitor's own photo, centered
+    if photo:  # the visitor's own photo: centered, or framed and filtered as they chose (photo_look)
         theme = "_photo"
-        arts = dict(ART, _photo=lambda w, h, rng: _art_photo(io.BytesIO(photo), w, h, rng, center=True))
+        crop, filt, hcrop = photo_look or (None, "", None)
+        crop = hcrop if home and hcrop else crop
+        arts = dict(ART, _photo=lambda w, h, rng: _art_photo(io.BytesIO(photo), w, h, rng, center=True, crop=crop, filt=filt))
     if night and theme in NIGHT_OF:  # light styles swap to a dark one; others are dimmed below
         theme = NIGHT_OF[theme]
         bg = fg = None
@@ -3560,15 +3614,17 @@ def build(qs):
         layout = _daily(RANDOM_LAYOUTS, seed, "layout")
     if q.get("season") == "1" and season(today):  # church year: Advent, Christmas, Lent, Easter
         theme = season(today)
-    photo = None
+    photo, photo_look = None, None
     if theme == "photo":  # the visitor's own photos (up to five, "id.id.id"): a different one each morning
-        ids = [p for p in q.get("photo", "").split(".") if PHOTO_RE.match(p)][:PHOTO_MAX]
-        for i in range(len(ids)):  # today's, or the next one that's still there
+        specs = [sp for sp in map(_photo_spec, q.get("photo", "").split(".")) if sp[0]][:PHOTO_MAX]
+        for i in range(len(specs)):  # today's, or the next one that's still there
+            pid, filt, crop, hcrop = specs[(seed + i) % len(specs)]
             try:
-                photo = load_photo(ids[(seed + i) % len(ids)])
+                photo = load_photo(pid)
             except Exception as e:  # noqa: BLE001
                 print("lamp: photo unavailable:", repr(e))
             if photo:
+                photo_look = (crop, filt, hcrop)
                 break
         if not photo:
             theme = "dark"
@@ -3584,7 +3640,7 @@ def build(qs):
     note = clean_note(q.get("note")) if os.environ.get("LAMP_NOTES", "1") == "1" else ""
     if not note and q.get("ask") == "1":  # one question to think about today, under the verse
         note = QUESTIONS[seed % len(QUESTIONS)]
-    opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo,
+    opts = dict(theme=theme, seed=seed, layout=layout, day=today, night=q.get("mode") == "night", photo=photo, photo_look=photo_look,
                 font=q.get("font") if q.get("font") in FONT_CHOICES else None,
                 textsize=q.get("textsize") if q.get("textsize") in ("small", "large") else None,
                 place=q.get("place") if q.get("place") in ("left", "center", "right") else "auto",
@@ -3941,7 +3997,8 @@ def clean_settings(raw):
 
 PHOTO_RE = re.compile(r"^[a-f0-9]{16}$")
 PHOTO_MAX = 5  # photos one wallpaper can rotate through
-PHOTOS_RE = re.compile(r"^[a-f0-9]{16}(\.[a-f0-9]{16}){0,%d}$" % (PHOTO_MAX - 1))
+_PSEG = r"[a-f0-9]{16}(:[a-z]{0,8}(:\d{1,3}:\d{1,3}:\d{3}){1,2})?"  # an id, or id:filter:x:y:zoom (_photo_spec)
+PHOTOS_RE = re.compile(r"^%s(\.%s){0,%d}$" % (_PSEG, _PSEG, PHOTO_MAX - 1))
 # Photos are the big things in storage (up to ~500 KB each), so they go once nobody uses them:
 PHOTO_TRY = 3 * 86400    # an upload nobody saved as their wallpaper (tried, then changed their mind)
 PHOTO_KEEP = 60 * 86400  # a saved wallpaper's photo that no phone has fetched for two months
@@ -4040,8 +4097,8 @@ def save_settings(raw, wid=None, ip=""):
             raise RuntimeError("couldn't create an id")
     _redis("SET", f"w:{wid}", json.dumps(settings), "EX", KEEP)
     if settings.get("photo") and settings.get("theme") == "photo":
-        for pid in settings["photo"].split("."):
-            _keep_photo(pid, saved=True)  # now someone's wallpaper: keep them
+        for seg in settings["photo"].split("."):
+            _keep_photo(seg.split(":")[0], saved=True)  # now someone's wallpaper: keep them
     return wid
 
 
@@ -4391,6 +4448,11 @@ class handler(BaseHTTPRequestHandler):
                     return self._send(200, json.dumps(out).encode(), cache="public, max-age=0, s-maxage=30")
                 # send the phone on to the shared, CDN-cached image for these settings
                 return self._send(302, extra=[("Location", out)], cache="public, max-age=0, s-maxage=30")
+            if "upload" in qs and "id" in qs:  # GET /photo?id= -> an uploaded photo itself, for the site's photo editor
+                data = load_photo(qs["id"][0])
+                if not data:
+                    return self._send(404, b"not found", "text/plain")
+                return self._send(200, data, "image/jpeg", "public, max-age=86400, s-maxage=86400")
             if "qr" in qs:  # /qr.png?u=<a link on this site> -> a QR code, for desktop visitors
                 u, base = qs.get("u", [""])[0], _base(self.headers)
                 if not u.startswith(base + "/") or len(u) > 360:

@@ -136,7 +136,7 @@ as before.
 | `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
 | `/seen.json?id=` | when each screen (Lock Screen, Home Screen, iPad, Mac) last fetched a saved link, for the site's setup check; Lamp's own previews aren't recorded, kept 60 days |
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
-| `POST /photo` | an uploaded photo (the page shrinks it first) → `{"id"}`; used as `theme=photo&photo=<id>`; up to five ids joined with `.` (`photo=<id>.<id>.<id>`) rotate, a different one each morning in turn |
+| `POST /photo` | an uploaded photo (the page shrinks it first) → `{"id"}`; used as `theme=photo&photo=<id>`; up to five ids joined with `.` (`photo=<id>.<id>.<id>`) rotate, a different one each morning in turn. Each can carry a look from the site's photo editor: `<id>:<filter>:<x>:<y>:<zoom>` (filter `bw`, `noir`, `duotone`, `wash`, `warm`, `cool`, `fade` or empty; focus x/y in % of the photo; zoom 100–300), plus `:<x>:<y>:<zoom>` again for a different Home Screen framing. `GET /photo?id=` returns the photo itself, for the editor |
 
 **Own photos:** with storage on, the Style section offers **Use my own photo**. The phone shrinks it, the
 server checks it really is a picture, re-encodes it (dropping location and other metadata) under 500 KB,
