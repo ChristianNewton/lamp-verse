@@ -35,8 +35,8 @@
   html, body { margin: 0; height: 100%; background: var(--night); transition: background-color .8s; color: var(--ink); font-family: var(--sans); overflow: hidden; }
   /* solid strips at the very top and bottom in the picture's own colors (set from the picture): Safari tints
      its address and status bars from what touches the screen's edges */
-  .edge { position: fixed; left: 0; right: 0; height: 2px; z-index: -1; transition: background-color .8s; }
-  .edge.t { top: 0; } .edge.b { bottom: 0; }
+  .edge { position: fixed; left: 0; right: 0; height: 6px; transition: background-color .8s; pointer-events: none; }
+  .edge.t { top: 0; height: calc(6px + env(safe-area-inset-top)); } .edge.b { bottom: 0; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* today's verse, drawn by the server at this screen's size */
@@ -57,6 +57,8 @@
     padding: calc(24px + env(safe-area-inset-top)) 18px 0; pointer-events: none; }
   .top > * { pointer-events: auto; }
   .brand { font: 600 20px var(--serif); letter-spacing: -.01em; text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45); color: #fff; text-decoration: none; }
+  .btn.mine { flex: none; width: 100%; background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.55); }
+  .btn.mine[hidden] { display: none; }
   .top a.small { font-size: 15px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45); }
 
   .dock { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -84,13 +86,12 @@
 <body>
 <h1 class="sr" id="verse-text">Today's verse</h1>
 <div id="wait" aria-hidden="true">Lighting the lamp…</div>
-<div class="edge t" id="edge-t"></div><div class="edge b" id="edge-b"></div>
 <img id="glow" alt="" aria-hidden="true">
+<div class="edge t" id="edge-t"></div><div class="edge b" id="edge-b"></div>
 <img id="wall" alt="">
 
 <div class="top">
   <a class="brand" href="/create">Lamp</a>
-  <a class="small" id="mine" href="/create" hidden>Edit my wallpaper</a>
 </div>
 
 <div class="dock">
@@ -107,6 +108,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg>
       Another look</button>
   </div>
+  <a class="btn mine" id="mine" href="/create" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+    Change my wallpaper</a>
   <p class="note">A new verse on your Lock Screen every morning. Free, no account.
     <a href="/history.html">Past wallpapers</a></p>
 </div>
@@ -228,7 +232,7 @@
   let rz;
   addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => show(back), 400); });
 
-  // someone who already has a wallpaper: a way back to it; "Build my own" then starts from this look over theirs
+  // only on a device that already has a Lamp wallpaper: a clear way back to change it
   if (localStorage.getItem("lampId")) {
     $("mine").hidden = false;
   }
