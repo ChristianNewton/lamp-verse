@@ -3890,8 +3890,9 @@ _store_lock = threading.Lock()
 
 
 def _redis_conf():
-    url = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
-    token = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
+    # UPSTASH_* first: set by hand (as Secrets) they win over the integration's KV_* values, e.g. after a reset
+    url = os.environ.get("UPSTASH_REDIS_REST_URL") or os.environ.get("KV_REST_API_URL")
+    token = os.environ.get("UPSTASH_REDIS_REST_TOKEN") or os.environ.get("KV_REST_API_TOKEN")
     return (url.rstrip("/"), token) if url and token else None
 
 

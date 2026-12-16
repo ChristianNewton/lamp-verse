@@ -56,7 +56,7 @@ by abbreviation against what the key is licensed for (`resolve`, `available_vers
 URL option must be added to both, plus `link()` in `create.html`. `/w/<id>` redirects to the CDN-cached
 `/verse.png` for those settings; `personal(wid, what, base, size)` overrides `w`/`h` for `/w/<id>/<WxH>` (iPad/Mac).
 Saved `ical` links (up to 4, a color each via `_cal_colors`) draw a 3-day hour grid beside the verse on Mac sizes, and today's list in the band on phones with `calphone` (`agenda=<id>`, looked up
-server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis REST (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`), else `LAMP_STORE_FILE`.
+server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis REST (`UPSTASH_REDIS_REST_*`, set by hand, else the integration's `KV_REST_API_*`), else `LAMP_STORE_FILE`.
 
 ### Render pipeline (`render()`)
 1. Background: plain theme, a photo style (`PHOTOS`), an uploaded photo, or legacy drawn `ART`/`SEASONAL`.

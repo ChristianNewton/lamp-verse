@@ -127,6 +127,10 @@ tier) → connect it to this project, then redeploy. It adds `KV_REST_API_URL` a
 (or the `UPSTASH_REDIS_REST_*` pair), which is all Lamp needs. Without them the page uses plain links,
 as before.
 
+**After resetting the database password:** if Vercel's rotate button won't pick up the new one, add
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` yourself (Secret, from the database's REST API
+section in the Upstash console) and redeploy. They take priority over the `KV_REST_API_*` pair.
+
 | path | |
 |---|---|
 | `POST /save` | `{"id": optional, "settings": {...}}` → `{"id", "link", "edit"}`. Only known options with valid values are kept; 40 saves a minute per IP |
