@@ -21,6 +21,9 @@
 <link rel="preload" href="/fonts/lora.ttf" as="font" type="font/ttf" crossorigin>
 <style>
   @font-face { font-family: "Lora"; src: url(/fonts/lora.ttf) format("truetype"); font-weight: 400 700; font-display: swap; }
+  /* Kaushan Script (SIL Open Font License, fonts/OFL-KaushanScript.txt): the playful hand of the home page's
+     "Build my own", kept to the two step titles and the popup's Update now */
+  @font-face { font-family: "Hand"; src: url(/fonts/brush.ttf) format("truetype"); font-display: swap; }
 
   :root {
     /* the page is the phone at 6 AM: pre-dawn indigo, one warm wick */
@@ -127,8 +130,9 @@
 
   /* ---- steps */
   .step { background: var(--surface); border-radius: 16px; padding: 24px 20px; margin-bottom: 24px; }
-  .step h2 { font: 600 24px/1.2 var(--serif); margin: 0 0 4px; display: flex; gap: 12px; align-items: baseline; text-wrap: balance; }
+  .step h2 { font: 400 28px/1.2 "Hand", var(--serif); margin: 0 0 4px; display: flex; gap: 12px; align-items: baseline; text-wrap: balance; }
   .step h2 .num { color: var(--wick); font-variant-numeric: tabular-nums; }
+  #update-now { font: 400 20px "Hand", var(--sans); }
   .step .sub { color: var(--muted); margin: 0 0 24px; font-size: 15px; }
   .field { margin-top: 24px; }
   .field:first-of-type { margin-top: 0; }
@@ -370,7 +374,7 @@
     .clock { font-size: 64px; }
     .date { font-size: 15px; }
     .step { margin-bottom: 32px; }
-    .step h2 { font-size: 28px; }
+    .step h2 { font-size: 32px; }
     .rail { margin: 0; padding: 4px 0 8px; }
     #themes { flex-wrap: wrap; overflow: visible; gap: 8px; }
     .ideas .rail > button { width: 112px; }
