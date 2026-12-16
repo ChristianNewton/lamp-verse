@@ -298,7 +298,11 @@
     return p;
   }
 
+  // while applying (opened by the Shortcut): today's card shows your own wallpaper, the picture being set, until
+  // you swipe or ask for another look. Lamp's own pages don't count as fetches, so this never ticks a step off.
+  let mine = "";
   function show(n, fresh) {
+    if (n !== 0 || fresh) mine = "";
     back = n;
     lookFor(n, fresh);
     const mySeq = ++seq, { w, h } = size(), p = params(n);
@@ -314,7 +318,8 @@
       }, $("wall").src ? 180 : 0);
     };
     img.onerror = () => { if (mySeq === seq) $("wait").textContent = "Today's verse couldn't load. Try again in a minute."; };
-    img.src = "/verse.png?" + p;
+    img.src = mine ? `/w/${encodeURIComponent(mine)}/${w}x${h}` : "/verse.png?" + p;
+    if (wid) $("use").hidden = !!mine;   // nothing to use: it's already yours
     const d = dayOf(n);
     $("day").textContent = n === 0 ? "Today" : n === 1 ? "Yesterday"
       : d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
@@ -479,6 +484,7 @@
     if (!id) return;
     const fresh = rec.at && Date.now() - rec.at < 5 * 60 * 1000;
     const base = fresh && rec.seen ? rec.seen : null;
+    mine = id;   // the first show() draws your wallpaper
     const box = $("applying"), lock = $("st-lock"), home = $("st-home");
     lock.querySelector("img").src = `/w/${encodeURIComponent(id)}`;
     home.querySelector("img").src = `/w/${encodeURIComponent(id)}/home`;

@@ -196,7 +196,7 @@ gets the link as its input and keeps it. Nothing is copied or pasted.
 5. **Update check** (last, so the wallpaper is already set if it fails): **Get Contents of URL**
    `https://lamp.christiannewton.com/shortcut.json` → **Get Dictionary Value** `version` → **Get Numbers
    from Input** (Dictionary Value; without it, **If** only offers "has any value") → **If** Numbers **is
-   greater than** `3` (this Shortcut's own version): **Show Notification** "A new
+   greater than** `4` (this Shortcut's own version): **Show Notification** "A new
    Lamp is ready. Open lamp.christiannewton.com/update to get it."
 
 **Shipping a new Shortcut:** bump the number in step 5 (e.g. to `3`), share it, then in
