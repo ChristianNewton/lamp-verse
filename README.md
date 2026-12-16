@@ -138,6 +138,7 @@ as before.
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
 | `POST /photo` | an uploaded photo (the page shrinks it first) → `{"id"}`; used as `theme=photo&photo=<id>`; up to five ids joined with `.` (`photo=<id>.<id>.<id>`) rotate, a different one each morning in turn. Each can carry a look from the site's photo editor: `<id>:<filter>:<x>:<y>:<zoom>` (filter `bw`, `noir`, `duotone`, `wash`, `warm`, `cool`, `fade` or empty; focus x/y in % of the photo; zoom 100–300), plus `:<x>:<y>:<zoom>` again for a different Home Screen framing. `GET /photo?id=` returns the photo itself, for the editor |
 | `homephoto` | | one uploaded photo (`<id>` or `<id>:<filter>:<x>:<y>:<zoom>`) used only on the Home Screen (`screen=home`); the Lock Screen keeps its own style. The site's "Use a photo of my own there" under Style |
+| `veil` | | `1`: on photo styles, a soft blurred band across the photo behind the verse, shaded for the text color, so busy photos stay readable |
 
 **Own photos:** with storage on, the Style section offers **Use my own photo**. The phone shrinks it, the
 server checks it really is a picture, re-encodes it (dropping location and other metadata) under 500 KB,

@@ -404,6 +404,7 @@
         <span id="model-hint"></span>
         <button class="link-btn" id="change-model" type="button">Change</button>
         <span id="save-state-wrap" hidden>· <span id="save-state" class="ok">Saved</span></span>
+        <span id="undo-wrap" hidden>· <button class="link-btn" type="button" id="undo-link">Undo</button></span>
       </p>
     </aside>
 
@@ -448,6 +449,8 @@
             <button class="link-btn" type="button" id="hp-clear" hidden>Match the Lock Screen</button>
             <span class="help" id="hp-state" aria-live="polite"></span>
           </div>
+          <label class="switch-row" id="veil-row" hidden><span>Soften behind the verse<small>A gentle blur and shade behind the words, for busy photos</small></span>
+            <input type="checkbox" class="switch" id="veil-on"></label>
           <div id="all-themes" hidden></div>
         </div>
 
@@ -852,6 +855,9 @@
         <button class="btn-2" id="share" type="button">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m8 7 4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
           Share today's verse</button>
+        <button class="btn-2" id="share-look" type="button">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+          Share my look</button>
         <a class="btn-2" id="history-link" href="/history.html">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="9" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/></svg>
           Past wallpapers</a>
@@ -1155,6 +1161,7 @@
     }
     const days = daysValue();
     if (days) p.set("days", days);
+    if ($("veil-on").checked && !PLAIN.includes(t)) p.set("veil", "1");
     if (opts.mode) p.set("mode", opts.mode);
     if (opts.format) { p.set("format", opts.format); p.delete("w"); p.delete("h"); p.delete("top"); }
     if ($("colors-on").checked) for (const c of ["fg", "accent", "bg"]) if (colors[c]) p.set(c, $(c).value.slice(1));
@@ -1200,6 +1207,7 @@
     const hasHome = device() !== "mac";  // a Mac has only the desktop
     $("homepassage-group").hidden = !hasHome;
     $("hp-row").hidden = !hasHome;
+    $("veil-row").hidden = PLAIN.includes(theme);
     $("home-opts").hidden = !hasHome || !$("homepassage-on").checked;
     document.querySelectorAll("#homerows button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === homeRows));
     document.querySelectorAll("#homepos button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === homePos));
@@ -1286,7 +1294,7 @@
     pick.selected = true;
     modelChanged(pick === detectedOpt[k]);
   }));
-  for (const id of ["version", "widgets-on", "tz", "week-on", "ask-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
+  for (const id of ["version", "widgets-on", "tz", "week-on", "ask-on", "veil-on", "season-on", "source", "colors-on", "night-on", "font", "textsize", "homepassage-on"]) $(id).onchange = update;
   document.querySelectorAll("#screens button").forEach(b => (b.onclick = () => { screen = b.dataset.s; update(); }));
   document.querySelectorAll("#homerows button").forEach(b => (b.onclick = () => { homeRows = b.dataset.r; update(); }));
   document.querySelectorAll("#homepos button").forEach(b => (b.onclick = () => { homePos = b.dataset.p; update(); }));
@@ -1332,6 +1340,24 @@
   $("share").onclick = () => shareImage(link({ format: "story" }), "lamp-verse");
   // a photo Lock Screen to start from, already showing today's verse
   $("save-today").onclick = () => shareImage(link(), "lamp-wallpaper");
+
+  // ---- share my look: a link with the style, layout and options, never the personal parts
+  // (photos, notes, calendars, own verses, time zone, size). Opened by someone with their own wallpaper,
+  // it goes on top of theirs, with Undo ready.
+  const LOOK_KEYS = ["theme", "layout", "font", "textsize", "place", "fill", "widgets", "period", "season", "cal", "ask",
+                     "days", "homepassage", "homerows", "homepos", "tint", "veil", "fg", "accent", "bg", "night", "version", "plan"];
+  function lookParams() {
+    const o = settingsNow(), p = new URLSearchParams({ look: "1" });
+    for (const k of LOOK_KEYS) if (o[k] && !(k === "theme" && o[k] === "photo")) p.set(k, o[k]);
+    return p;
+  }
+  $("share-look").onclick = async () => {
+    const url = `${origin()}/?${lookParams()}`;
+    try {
+      if (navigator.share && onPhone) return await navigator.share({ title: "My Lamp look", text: "A verse on your Lock Screen every morning, in this style:", url });
+    } catch (e) { if (e.name === "AbortError") return; }
+    if (await copyLater(Promise.resolve(url))) copied($("share-look"), "Share my look");
+  };
 
   const CHECK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
   function copied(b, label = "Copy") {
@@ -1483,6 +1509,7 @@
     document.querySelectorAll("[data-cal]").forEach(c => (c.checked = cal.includes(c.dataset.cal)));
     $("note").value = st.note || "";
     $("ask-on").checked = st.ask === "1";
+    $("veil-on").checked = st.veil === "1";
     $("ical").value = (st.ical || "").split(/\s+/).join("\n");
     $("calphone-on").checked = st.calphone === "1";
     setDays(st.days);
@@ -1496,6 +1523,12 @@
   // Undo: what was saved before each round of changes, newest last. Undo puts the last one back (and saves it).
   const undoStack = [];
   let undoing = false;
+  // kept on this device per wallpaper, so Undo still works after a reload or tomorrow
+  const undoKey = () => "lampUndo:" + wid;
+  function keepUndo() { if (wid) try { localStorage.setItem(undoKey(), JSON.stringify(undoStack.slice(-30))); } catch {} }
+  function loadUndo() {
+    try { undoStack.splice(0, undoStack.length, ...JSON.parse(localStorage.getItem(undoKey()) || "[]")); } catch {}
+  }
 
   // Any change to the wallpaper reaches the phone the next time Lamp runs (tomorrow morning).
   // The banner appears as soon as something changes, and "Update now" turns on once it's saved.
@@ -1519,9 +1552,11 @@
   }
   function hideUpdate() { $("update-banner").hidden = true; document.body.classList.remove("has-banner"); }
   $("update-close").onclick = hideUpdate;
+  $("undo-link").onclick = () => $("update-undo").onclick();
   $("update-undo").onclick = () => {
     const prev = undoStack.pop();
     if (!prev) return;
+    keepUndo();
     undoing = true;
     applySettings(JSON.parse(prev));
     update();   // saves it, and the banner says so (with Undo again if there's more to step back)
@@ -1543,6 +1578,7 @@
   }
   function saveState(text, ok = true) {
     $("save-state-wrap").hidden = !wid;
+    $("undo-wrap").hidden = !wid || !undoStack.length;
     $("save-state").textContent = text;
     $("save-state").className = ok ? "ok" : "";
   }
@@ -1554,6 +1590,7 @@
     if (byVisitor && !undoing && lastSaved && undoStack[undoStack.length - 1] !== lastSaved) {
       undoStack.push(lastSaved);
       if (undoStack.length > 30) undoStack.shift();
+      keepUndo();
     }
     undoing = false;
     if (byVisitor) offerUpdate(false);
@@ -1959,7 +1996,9 @@
     if (q.get("edit")) { wid = q.get("edit"); localStorage.setItem("lampId", wid); }
     // opened from the Home Screen icon (its own storage): that phone is already set up
     if (q.get("edit") && standalone && !Object.keys(getProgress()).length) setProgress(Object.fromEntries(STEPS.map(s => [s, 1])));
-    if (q.get("edit") || q.get("theme")) history.replaceState(null, "", location.pathname);
+    if (q.get("edit") || q.get("theme") || q.get("look")) history.replaceState(null, "", location.pathname);
+    // a shared look: only its look keys, from a link someone sent
+    const look = q.get("look") ? Object.fromEntries([...q].filter(([k]) => LOOK_KEYS.includes(k) && k !== "theme" || (k === "theme" && q.get(k) !== "photo"))) : null;
     let loaded = false;
     if (wid) {
       try {
@@ -1968,7 +2007,9 @@
         else if (r.ok) { applySettings((await r.json()).settings); loaded = true; }
       } catch {}
     }
-    if (!wid && q.get("theme")) applySettings(Object.fromEntries(q));
+    if (!wid && look) applySettings(look);
+    else if (!wid && q.get("theme")) applySettings(Object.fromEntries(q));
+    if (wid) loadUndo();
     // what's saved now; if this phone needs a different size, the first update saves the change
     if (wid && loaded) lastSaved = JSON.stringify(settingsNow());
     detectModel();
@@ -1976,6 +2017,13 @@
     if (wid) saveState(loaded ? "Saved" : "Couldn't load your saved wallpaper. Reload to try again", loaded);
     update();
     booted = true;  // from here on, saves come from the visitor's own changes
+    if (wid && loaded && look) {  // put the shared look over their own wallpaper (photos, notes and calendars stay)
+      const mine = settingsNow();
+      for (const k of LOOK_KEYS) delete mine[k];
+      if (mine.photo && !look.theme) look.theme = "photo";
+      applySettings(Object.assign(mine, look));
+      update();
+    }
   })();
 
   // fake lock screen clock over the preview
