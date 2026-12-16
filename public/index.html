@@ -360,7 +360,7 @@
       }, $("wall").src ? 180 : 0);
     };
     img.onerror = () => { if (mySeq === seq) $("wait").textContent = "Today's verse couldn't load. Try again in a minute."; };
-    img.src = mine ? `/w/${encodeURIComponent(mine)}/${w}x${h}` : "/verse.png?" + p;
+    img.src = mine ? `/w/${encodeURIComponent(mine)}/${w}x${h}?t=${Date.now()}` : "/verse.png?" + p;   // never an earlier copy
     if (wid) $("use").hidden = !!mine;   // nothing to use: it's already yours
     const d = dayOf(n);
     $("day").textContent = mine ? "Your wallpaper" : n === 0 ? "Today" : n === 1 ? "Yesterday"
@@ -464,7 +464,7 @@
     $("make").hidden = true;
     $("use").hidden = false;
     if (!localStorage.getItem("lampVersion")) {   // read in their own translation
-      fetch(`/w/${encodeURIComponent(wid)}.json`).then(r => r.ok ? r.json() : null).then(j => {
+      fetch(`/w/${encodeURIComponent(wid)}.json`, { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => {
         const v = j && j.settings && j.settings.version;
         if (v && v !== version) { version = v; if ($("ver").querySelector(`option[value="${v}"]`)) $("ver").value = v; show(back); }
       }).catch(() => {});
@@ -476,7 +476,7 @@
   $("use").onclick = async () => {
     $("use").disabled = true;
     try {
-      const j = await (await fetch(`/w/${encodeURIComponent(wid)}.json`)).json();
+      const j = await (await fetch(`/w/${encodeURIComponent(wid)}.json`, { cache: "no-store" })).json();
       before = { ...j.settings };
       const { theme, layout } = lookFor(back);
       await save({ ...j.settings, theme, layout });
@@ -533,8 +533,9 @@
     const run = ++watching, box = $("applying"), lock = $("st-lock"), home = $("st-home");
     const step = (el, cls, note) => { el.className = "stepc " + cls; el.querySelector("small").textContent = note; };
     const say = (html) => { $("apply-text").innerHTML = html; };
-    lock.querySelector("img").src = `/w/${encodeURIComponent(id)}`;
-    home.querySelector("img").src = `/w/${encodeURIComponent(id)}/home`;
+    const t = Date.now();   // always the latest, never a copy from earlier in this visit
+    lock.querySelector("img").src = `/w/${encodeURIComponent(id)}?t=${t}`;
+    home.querySelector("img").src = `/w/${encodeURIComponent(id)}/home?t=${t}`;
     step(lock, "on", "Setting…"); step(home, "", "Next");
     say("<b>Applying your new look…</b>");
     $("apply-acts").hidden = true;

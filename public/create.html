@@ -2083,7 +2083,7 @@
     let loaded = false;
     if (wid) {
       try {
-        const r = await fetch(`/w/${wid}.json`);
+        const r = await fetch(`/w/${wid}.json`, { cache: "no-store" });
         if (r.status === 404) { wid = ""; localStorage.removeItem("lampId"); }
         else if (r.ok) { applySettings((await r.json()).settings); loaded = true; }
       } catch {}

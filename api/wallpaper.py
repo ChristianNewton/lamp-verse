@@ -4478,8 +4478,8 @@ class handler(BaseHTTPRequestHandler):
                     return self._send(404, b"This Lamp link wasn't found. Make a new one at the website.",
                                       "text/plain")
                 count_pull(qs["wid"][0], what, qs.get("size", [""])[0], self.headers)
-                if what == "json":
-                    return self._send(200, json.dumps(out).encode(), cache="public, max-age=0, s-maxage=30")
+                if what == "json":  # never cached: the site reads it back right after a change, then saves over it
+                    return self._send(200, json.dumps(out).encode(), cache="no-store")
                 # send the phone on to the shared, CDN-cached image for these settings. The redirect itself is never
                 # cached, so every fetch reaches count_pull: the site's Applying check waits on each screen's fetch,
                 # and a cached answer (the site's own preview of the same link, say) would hide it
