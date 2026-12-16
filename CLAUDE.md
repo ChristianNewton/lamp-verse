@@ -80,8 +80,7 @@ server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis RE
 `BASIC_THEMES`/`BASIC_LAYOUTS` are what the main rows show; `RETIRED` hides legacy drawn styles from pickers
 (old links still render). `device()`/`otherDevice()` distinguish phone vs iPad/Mac; the saved wallpaper keeps
 the phone size (`phoneSize`) and other devices use `/w/<id>/<WxH>`. `IDEAS` is the "Start from an idea" gallery. "Share my look" builds `/?look=1&…` from `LOOK_KEYS` only (never photos, notes,
-calendars, own verses); opened by someone with a saved wallpaper it applies over theirs. Undo steps are kept per
-wallpaper in localStorage (`lampUndo:<id>`).
+calendars, own verses); opened by someone with a saved wallpaper it applies over theirs. Undo steps live only while the page is open.
 
 ## Project rules
 

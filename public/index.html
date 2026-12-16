@@ -1527,19 +1527,11 @@
   }
 
   let saveTimer, lastSaved = "", booted = false;
-  // Undo: what was saved before each round of changes, newest last. Undo puts the last one back (and saves it).
+  // Undo: what was saved before each round of changes, newest last, while this page is open (the phone only
+  // picks a change up when Lamp next runs, so that's when Undo matters). Undo puts the last one back and saves it.
   const undoStack = [];   // [{s: saved settings as JSON, t: when}], newest last
   let undoing = false;    // true only while Undo itself is saving, so that save isn't recorded as a step
-  // kept on this device per wallpaper, so Undo still works after a reload or tomorrow
-  const undoKey = () => "lampUndo:" + wid;
-  const UNDO_DAYS = 2;    // older steps are dropped: after that, "Undo" would bring back something long forgotten
-  function keepUndo() { if (wid) try { localStorage.setItem(undoKey(), JSON.stringify(undoStack.slice(-30))); } catch {} }
-  function loadUndo() {
-    let kept = [];
-    try { kept = JSON.parse(localStorage.getItem(undoKey()) || "[]"); } catch {}
-    const since = Date.now() - UNDO_DAYS * 864e5;
-    undoStack.splice(0, undoStack.length, ...kept.filter(e => e && e.s && e.t > since));
-  }
+
 
   // Any change to the wallpaper reaches the phone the next time Lamp runs (tomorrow morning).
   // The banner appears as soon as something changes, and "Update now" turns on once it's saved.
@@ -1568,7 +1560,6 @@
     const now = JSON.stringify(settingsNow());
     let prev;
     while (undoStack.length && (prev = undoStack.pop()).s === now) prev = null;   // skip steps that look like now
-    keepUndo();
     if (!prev) return saveState($("save-state").textContent);
     undoing = true;
     applySettings(JSON.parse(prev.s));
@@ -1610,7 +1601,6 @@
     if (byVisitor && !undoing && lastSaved && (!top || top.s !== lastSaved)) {
       undoStack.push({ s: lastSaved, t: Date.now() });
       if (undoStack.length > 30) undoStack.shift();
-      keepUndo();
     }
     if (byVisitor) offerUpdate(false);
     saveTimer = setTimeout(() => saveNow(false)
@@ -2037,7 +2027,6 @@
     }
     if (!wid && look) applySettings(look);
     else if (!wid && q.get("theme")) applySettings(Object.fromEntries(q));
-    if (wid) loadUndo();
     // what's saved now; if this phone needs a different size, the first update saves the change
     if (wid && loaded) lastSaved = JSON.stringify(settingsNow());
     detectModel();
