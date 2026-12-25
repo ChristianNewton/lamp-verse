@@ -59,6 +59,9 @@ URL option must be added to both, plus `link()` in `create.html`. `/w/<id>` redi
 `/verse.png` for those settings; `personal(wid, what, base, size)` overrides `w`/`h` for `/w/<id>/<WxH>` (iPad/Mac).
 Saved `ical` links (up to 4, a color each via `_cal_colors`) draw a 3-day hour grid beside the verse on Mac sizes, and today's list in the band on phones with `calphone` (`agenda=<id>`, looked up
 server-side; `fetch_ics`/`agenda_events`/`_agenda`). Storage is Upstash Redis REST (`UPSTASH_REDIS_REST_*`, set by hand, else the integration's `KV_REST_API_*`), else `LAMP_STORE_FILE`.
+The database is shared with other services (`<service>:<kind>:<id>`, table in the README). `_redis`/`_redis_pipe` add
+`lamp:` to every key, so callers write the short name (`w:<id>`); never send a key around them. `migrate_keys` (run by
+`/warm`) and `_adopt` move keys from before the prefix, and can be deleted once `/warm` answers `"done": true`.
 
 ### Render pipeline (`render()`)
 1. Background: plain theme, a photo style (`PHOTOS`), an uploaded photo, or legacy drawn `ART`/`SEASONAL`.

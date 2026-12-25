@@ -136,6 +136,34 @@ as before.
 `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` yourself (Secret, from the database's REST API
 section in the Upstash console) and redeploy. They take priority over the `KV_REST_API_*` pair.
 
+**Sharing the database with other services:** one Upstash database can hold several projects, as long as each
+keeps to its own name. Every key is `<service>:<kind>:<id>`, all lowercase apart from ids:
+
+| service | keys |
+|---|---|
+| `lamp:` | this project (below) |
+| `madlibs:` | ccv-madlibs: `madlibs:<room>` (answers, 2 days) and `madlibs:<room>:songs` (edited songs, kept) |
+
+For a new service, pick a short name nobody uses, add it here, and put the prefix on in the one function that talks
+to Redis, not at each call. Give anything temporary an expiry, and never use `FLUSHDB` or `KEYS *`: they hit
+everyone. To see one service's keys, search `lamp:*` in Upstash's Data Browser. All services share the plan's
+storage and command limits, and anyone with the database's token can read all of it, so give a service with private
+data its own database.
+
+| Lamp key | what | kept |
+|---|---|---|
+| `lamp:w:<id>` | a saved wallpaper's settings | 13 months after last use |
+| `lamp:p:<id>` | an uploaded photo | 3 days, or 60 once saved and in use |
+| `lamp:seen:<id>` | when each screen last fetched a saved link | 60 days |
+| `lamp:st:<day>:<what>`, `lamp:st:saved_total` | daily counts; wallpapers ever saved | 400 days; for good |
+| `lamp:yv:<path>`, `lamp:yv:cooldown` | YouVersion answers shared by every server; the rate-limit pause | 1 to 60 days; minutes |
+| `lamp:rl:<ip>:<minute>`, `lamp:rlp:<ip>:<minute>` | save and upload limits | 2 minutes |
+| `lamp:health` | recent problems, for `/health.html` | for good |
+| `lamp:migrated` | set once no keys from before the prefix are left | for good |
+
+Before December 2026 Lamp's keys had no prefix. `/warm` moves any that are left (`migrate_keys`), and a wallpaper or
+photo asked for before then moves right away. `keys` in its answer says how many moved, and `done` once none are left.
+
 | path | |
 |---|---|
 | `POST /save` | `{"id": optional, "settings": {...}}` → `{"id", "link", "edit"}`. Only known options with valid values are kept; 40 saves a minute per IP |

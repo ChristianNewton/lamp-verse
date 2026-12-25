@@ -179,12 +179,8 @@ STATS_DAYS = 400
 
 def _redis_pipe(cmds):
     """Several commands in one round trip (Upstash /pipeline); one at a time on the local file store."""
-    conf = _redis_conf()
-    if conf:
-        req = urllib.request.Request(conf[0] + "/pipeline", data=json.dumps([[str(c) for c in cmd] for cmd in cmds]).encode(),
-                                     method="POST", headers={"Authorization": f"Bearer {conf[1]}", "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return [x.get("result") for x in json.load(r)]
+    if _redis_conf():
+        return [x.get("result") for x in _redis_raw([_own(cmd) for cmd in cmds], "/pipeline")]
     return [_redis(*cmd) for cmd in cmds]
 
 
@@ -324,7 +320,7 @@ def _health_note(kind, **info):
             if time.time() - _health_last["verse_ok"] < 600:
                 return
             _health_last["verse_ok"] = time.time()
-        raw = _redis("GET", "health")
+        raw = _get_moved("health")
         h = json.loads(raw) if raw else {}
         now = datetime.now(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%MZ")
         if kind == "verse_ok":
@@ -338,7 +334,7 @@ def _health_note(kind, **info):
 
 def health():
     try:
-        raw = _redis("GET", "health")
+        raw = _get_moved("health")
         h = json.loads(raw) if raw else {}
     except Exception as e:  # noqa: BLE001
         h = {"store_error": repr(e)[:200]}
@@ -3900,14 +3896,34 @@ def storage_enabled():
     return bool(_redis_conf() or os.environ.get("LAMP_STORE_FILE"))
 
 
+# The database is shared with other services, each under its own name: <service>:<kind>:<id>. Every Lamp key gets
+# "lamp:" right here, in the only two functions that send commands (_redis, _redis_pipe), so callers write the
+# short name ("w:<id>") and nothing Lamp does can land outside its own part. The README lists the kinds.
+KEY_PREFIX = "lamp:"
+
+
+def _own(cmd):
+    """A command with its key (always the second item) put under Lamp's name."""
+    return [cmd[0], KEY_PREFIX + str(cmd[1]), *cmd[2:]]
+
+
+def _redis_raw(body, path=""):
+    """Send to Upstash as is, with no prefix: only for _redis, _redis_pipe and migrate_keys."""
+    url, token = _redis_conf()
+    many = bool(path)
+    data = [[str(c) for c in cmd] for cmd in body] if many else [str(c) for c in body]
+    req = urllib.request.Request(url + path, data=json.dumps(data).encode(), method="POST",
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        out = json.load(r)
+    return out if many else out.get("result")
+
+
 def _redis(*cmd):
     """One Redis command, e.g. _redis('SET', 'k', 'v'). Upstash REST takes the command as a JSON array."""
-    conf = _redis_conf()
-    if conf:
-        req = urllib.request.Request(conf[0], data=json.dumps([str(c) for c in cmd]).encode(), method="POST",
-                                     headers={"Authorization": f"Bearer {conf[1]}", "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return json.load(r).get("result")
+    if _redis_conf():
+        return _redis_raw(_own(cmd))
+    cmd = _own(cmd)
     path = os.environ.get("LAMP_STORE_FILE")
     if not path:
         raise RuntimeError("personal links aren't set up (no Redis)")
@@ -3947,6 +3963,94 @@ def _redis(*cmd):
         with open(path, "w") as f:
             json.dump(db, f)
         return db.get(key) if op == "INCR" else "OK"
+
+
+# ---- moving keys from before the "lamp:" prefix (Dec 2026). Only these exact shapes are Lamp's; anything else in
+# the database belongs to another service and is never touched. rl:/rlp: (rate limits) and yv:cooldown expire in
+# minutes, so they're left to. Once every site has run it, all of this can go, with _adopt and its three callers.
+OLD_KEYS = re.compile(r"w:[A-Za-z0-9]{12}|p:[a-f0-9]{16}|seen:[A-Za-z0-9]{12}|yv:/.+|health|st:saved_total"
+                      r"|st:\d{4}-\d\d-\d\d:(pulls|ids|static|slinks|new|kind|skind|theme|layout|extra|version|source|verse)")
+
+
+def _adopt(key):
+    """Move one key from its old name now, if it's still there. True if it moved. RENAMENX keeps the expiry and
+    never writes over a newer copy."""
+    if not _redis_conf() or not OLD_KEYS.fullmatch(key):
+        return False
+    try:
+        return _redis_raw([["RENAMENX", key, KEY_PREFIX + key]], "/pipeline")[0].get("result") == 1
+    except Exception as e:  # noqa: BLE001
+        print("lamp: adopt failed:", repr(e))
+        return False
+
+
+def _get_moved(key):
+    """GET, looking under the old name when the new one is empty."""
+    raw = _redis("GET", key)
+    return _redis("GET", key) if raw is None and _adopt(key) else raw
+
+
+def migrate_keys(seconds=20):
+    """Move every old Lamp key under "lamp:". Safe to run again, and to stop halfway: each key moves in one step.
+    Where both names exist (counted under each while a deploy rolled out), counts are added together. Returns counts
+    only, never names: /warm is public unless CRON_SECRET is set."""
+    if not _redis_conf():
+        return {"note": "no Redis"}
+    if _redis("GET", "migrated"):
+        return {"done": True}
+    if not _redis("SET", "migrating", "1", "NX", "EX", 120):  # adding counts twice would be wrong: one run at a time
+        return {"note": "already running"}
+    t0, out, cursor = time.time(), {"moved": 0, "merged": 0, "failed": 0}, "0"
+    try:
+        while True:
+            cursor, keys = _redis_raw(["SCAN", cursor, "COUNT", 500])
+            keys = [k for k in dict.fromkeys(keys) if OLD_KEYS.fullmatch(k)]
+            res = _redis_raw([["RENAMENX", k, KEY_PREFIX + k] for k in keys], "/pipeline") if keys else []
+            for k, x in zip(keys, res):
+                if x.get("result") == 1:
+                    out["moved"] += 1
+                elif x.get("result") == 0:
+                    out["merged" if _merge_key(k) else "failed"] += 1
+                elif "no such key" not in str(x.get("error")).lower():  # it expired or was adopted meanwhile: fine
+                    out["failed"] += 1
+            if str(cursor) == "0":
+                break
+            if time.time() - t0 > seconds:
+                return {**out, "note": "more left, run again"}
+        if not any(out.values()):  # a whole pass with nothing left to move
+            _redis("SET", "migrated", "1")
+            out["done"] = True
+        return out
+    finally:
+        _redis("DEL", "migrating")
+
+
+def _try_migrate():
+    try:
+        return migrate_keys()
+    except Exception as e:  # noqa: BLE001  (never in the way of the morning warm-up; tomorrow's run tries again)
+        print("lamp: migrate failed:", repr(e))
+        return {"error": type(e).__name__}
+
+
+def _merge_key(k):
+    """Both names exist: add the old one's counts to the new one and drop it, in one transaction."""
+    new = KEY_PREFIX + k
+    field = k.rsplit(":", 1)[-1]
+    if k.startswith("st:") and field in ("pulls", "static", "new", "saved_total"):
+        cmds = [["INCRBY", new, int(_redis_raw(["GET", k]) or 0)]]
+    elif k.startswith("st:") and field in ("ids", "slinks"):
+        cmds = [["SUNIONSTORE", new, new, k], ["EXPIRE", new, STATS_DAYS * 86400]]
+    elif k.startswith(("st:", "seen:")):
+        flat = _redis_raw(["HGETALL", k]) or []
+        op = (lambda f, v: ["HSETNX", new, f, v]) if k.startswith("seen:") else (lambda f, v: ["HINCRBY", new, f, int(v)])
+        cmds = [op(f, v) for f, v in zip(flat[::2], flat[1::2])]
+    elif k.startswith("yv:"):
+        cmds = []  # a cached answer, the same under both names
+    else:
+        return False  # a wallpaper, photo or health note under both names: leave the old copy to look at
+    res = _redis_raw(cmds + [["DEL", k]], "/multi-exec")
+    return isinstance(res, list) and not any("error" in x for x in res)
 
 
 # What a saved wallpaper may contain, and how each value is checked. Anything else is dropped.
@@ -4074,7 +4178,7 @@ def load_photo(pid):
     if not PHOTO_RE.match(pid or ""):
         return None
     if pid not in _photos:
-        raw = _redis("GET", f"p:{pid}")
+        raw = _get_moved(f"p:{pid}")
         if raw is None:
             return None
         if len(_photos) > 40:
@@ -4091,6 +4195,8 @@ def _keep_photo(pid, saved=False):
     if not saved and _photo_kept.get(pid) == today:
         return
     try:
+        if saved:
+            _adopt(f"p:{pid}")
         if saved or int(_redis("TTL", f"p:{pid}") or 0) > PHOTO_TRY:
             _redis("EXPIRE", f"p:{pid}", PHOTO_KEEP)
         _photo_kept[pid] = today
@@ -4113,7 +4219,7 @@ def save_settings(raw, wid=None, ip=""):
         raise PermissionError("too many saves, try again in a minute")
     settings = clean_settings(raw)
     if wid:
-        if not ID_RE.match(wid) or _redis("GET", f"w:{wid}") is None:
+        if not ID_RE.match(wid) or _get_moved(f"w:{wid}") is None:
             raise KeyError("no such wallpaper")
     else:
         for _ in range(5):
@@ -4145,7 +4251,7 @@ def load_settings(wid):
     hit = _loaded.get(wid)
     if hit and time.time() - hit[0] < 60:
         return hit[1]
-    raw = _redis("GET", f"w:{wid}")
+    raw = _get_moved(f"w:{wid}")
     if raw is None:
         raise KeyError("no such wallpaper")
     _redis("EXPIRE", f"w:{wid}", KEEP)  # in use: keep it another 13 months
@@ -4500,7 +4606,7 @@ class handler(BaseHTTPRequestHandler):
                     self.send_response(401)
                     self.end_headers()
                     return
-                qs = {"status": ["1"], "_data": [json.dumps(warm())]}
+                qs = {"status": ["1"], "_data": [json.dumps({**warm(), "keys": _try_migrate()})]}
             if "today" in qs:  # /today.json -> today's verse as text (id= uses a saved wallpaper's settings)
                 wid = qs.get("id", [""])[0]
                 try:
