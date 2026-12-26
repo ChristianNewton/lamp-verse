@@ -88,6 +88,8 @@ The database is shared with other services (`<service>:<kind>:<id>`, table in th
 (old links still render). `device()`/`otherDevice()` distinguish phone vs iPad/Mac; the saved wallpaper keeps
 the phone size (`phoneSize`) and other devices use `/w/<id>/<WxH>`. `IDEAS` is the "Start from an idea" gallery. "Share my look" builds `/?look=1&…` from `LOOK_KEYS` only (never photos, notes,
 calendars, own verses); opened by someone with a saved wallpaper it applies over theirs. Undo steps live only while the page is open.
+An `?edit=` link never ties two devices together by itself: `askLink` offers sharing or a copy (`ownCopy`), except from the
+Home Screen icon (`standalone`), which carries its own phone's id.
 
 ## Project rules
 

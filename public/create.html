@@ -851,7 +851,7 @@
               <label class="label" for="my-link">Your link <small>· it never changes</small></label>
               <div class="url"><input type="text" id="my-link" readonly><button class="btn-2" type="button" data-copy="my-link">Copy</button></div>
               <p class="help">Home Screen: the same link followed by <code>/home</code>. On another device, open
-                <a id="edit-link" href="#">your edit link</a> to change this wallpaper there.</p>
+                <a id="edit-link" href="#">your edit link</a> to share this wallpaper there or start from a copy.</p>
             </div>
             <div id="save-new" hidden>
               <button class="btn-2" type="button" id="save-btn">Make my link</button>
@@ -879,6 +879,7 @@
             </div>
           </div>
         </details>
+        <div class="under"><button class="link-btn" id="separate" type="button" hidden>Make this device separate</button></div>
       </section>
 
       <div class="after">
@@ -901,6 +902,15 @@
   <button class="btn-2" id="update-undo" type="button" hidden>Undo</button>
   <a class="btn" id="update-now" href="#">Apply now</a>
   <button class="x" id="update-close" type="button" aria-label="Dismiss">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+</div>
+
+<!-- an edit link from another device: share that wallpaper, or keep the two apart -->
+<div class="banner" id="link-banner" role="status" hidden>
+  <p id="link-text"></p>
+  <button class="btn-2" id="link-share" type="button"></button>
+  <button class="btn" id="link-own" type="button"></button>
+  <button class="x" id="link-close" type="button" aria-label="Dismiss">
     <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
 </div>
 
@@ -1598,6 +1608,7 @@
     $("update-now").setAttribute("aria-disabled", !saved);
     $("update-now").href = updateUrl(myLink());
     if (saved && iphone) fetch(`/seen.json?id=${encodeURIComponent(wid)}`).then(r => r.json()).then(j => { seenBefore = j.seen || {}; }).catch(() => {});
+    $("link-banner").hidden = true;   // one popup at a time
     if ($("update-banner").hidden) {
       $("update-banner").hidden = false;
       document.body.classList.add("has-banner");
@@ -1609,9 +1620,12 @@
   }
   function hideUpdate() { $("update-banner").hidden = true; document.body.classList.remove("has-banner"); }
   // the small preview rides above the popup, however tall it is
-  if (window.ResizeObserver) new ResizeObserver(([e]) => {
-    if (e.contentRect.height) document.body.style.setProperty("--banner-h", Math.ceil(e.target.offsetHeight) + "px");
-  }).observe($("update-banner"));
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver((es) => es.forEach(e => {
+      if (e.contentRect.height) document.body.style.setProperty("--banner-h", Math.ceil(e.target.offsetHeight) + "px");
+    }));
+    ro.observe($("update-banner")); ro.observe($("link-banner"));
+  }
   $("update-close").onclick = hideUpdate;
   $("undo-link").onclick = () => $("update-undo").onclick();
   $("update-undo").onclick = () => {
@@ -1631,11 +1645,15 @@
     setTimeout(hideUpdate, 300);
   };
   async function saveNow(create) {
+    const from = wid;
+    if (create) clearTimeout(saveTimer);
     const r = await fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: create ? undefined : wid, settings: settingsNow() }) });
     if (r.status === 404 && !create) { forget(); throw new Error("gone"); }
     if (!r.ok) throw new Error("save failed " + r.status);
     const j = await r.json();
+    if (!create && wid !== from) return j;   // this device got its own wallpaper meanwhile: don't switch back
+    if (create && !$("link-banner").hidden) hideLink();
     lastSaved = JSON.stringify(settingsNow());
     wid = j.id;
     localStorage.setItem("lampId", wid);
@@ -1689,6 +1707,45 @@
   };
   $("forget").onclick = () => {
     if (confirm("Start a new wallpaper? Your current link keeps its last look, but this page won't change it any more.")) forget();
+  };
+
+  // ---- two devices, one wallpaper: only when the visitor says so
+  function hideLink() { $("link-banner").hidden = true; document.body.classList.remove("has-banner"); }
+  $("link-close").onclick = hideLink;
+  // `id` is another device's wallpaper. With one of its own, this device keeps it unless they switch;
+  // without, the other one's look is on screen (`was`: its saved settings) but nothing is linked yet.
+  function askLink(id, was) {
+    const own = !!wid;
+    $("link-text").innerHTML = own
+      ? "<b>That link is another device's wallpaper.</b> This device already has its own."
+      : "<b>This wallpaper is from another device.</b> Share it, so a change on either shows on both, or make a separate copy?";
+    $("link-share").textContent = own ? "Switch to it" : "Share it";
+    $("link-own").textContent = own ? "Keep mine" : "Separate copy";
+    $("link-share").onclick = () => {
+      localStorage.setItem("lampId", id);
+      if (own) return location.replace("/create");
+      hideLink();
+      wid = id; lastSaved = was;
+      saveState("Saved"); update();   // saves anything changed before choosing
+    };
+    $("link-own").onclick = () => own ? hideLink() : ownCopy();
+    $("link-banner").hidden = false;
+    document.body.classList.add("has-banner");
+  }
+  async function ownCopy() {
+    $("link-own").disabled = $("separate").disabled = true;
+    try {
+      await saveNow(true);
+      undoStack.length = 0;
+      saveState("Saved"); update();
+      toast("This device has its own wallpaper now", true);
+      return true;
+    } catch { toast("Couldn't make a copy. Try again"); return false; }
+    finally { $("link-own").disabled = $("separate").disabled = false; }
+  }
+  $("separate").onclick = async () => {
+    if (!confirm("Make this device separate? It gets its own copy of this wallpaper, and your other devices keep the current one. If Lamp is already set up here, go through the steps again so it uses the new link.")) return;
+    if (await ownCopy()) { hideUpdate(); setProgress({}); renderSetup(); }
   };
 
   // copy text that is still being worked out (Safari only allows copying during the tap itself)
@@ -1748,7 +1805,7 @@
     $("setup-flow").hidden = finished || upd;
     const where = { ipad: "iPad", mac: "Mac" }[device()] || "phone";
     $("setup-heading").textContent = upd ? "Update Lamp" : finished ? "You're set" : `Put it on your ${where}`;
-    $("forget").hidden = !wid;
+    $("forget").hidden = $("separate").hidden = !wid;
     const current = STEPS.find(s => !p[s] && !skip(s, p));
     document.querySelectorAll("#checklist > li").forEach(li => {
       li.classList.toggle("done", !!p[li.dataset.step] || skip(li.dataset.step, p));
@@ -2073,7 +2130,9 @@
   // ---- start: an edit link, a shared link, a saved wallpaper on this device, or a fresh start
   (async () => {
     const q = new URLSearchParams(location.search);
-    if (q.get("edit")) { wid = q.get("edit"); localStorage.setItem("lampId", wid); }
+    // the Home Screen icon carries its own phone's wallpaper; any other edit link asks before the two are tied together
+    let other = q.get("edit") && q.get("edit") !== wid ? q.get("edit") : "";
+    if (other && standalone) { wid = other; other = ""; localStorage.setItem("lampId", wid); }
     // opened from the Home Screen icon (its own storage): that phone is already set up
     if (q.get("edit") && standalone && !Object.keys(getProgress()).length) setProgress(Object.fromEntries(STEPS.map(s => [s, 1])));
     if (q.get("updated")) toast(q.get("updated") === "1" ? "Your wallpaper is updated" : "Lamp couldn't set your wallpaper. Open Shortcuts and run Lamp to see why.", q.get("updated") === "1");
@@ -2088,14 +2147,23 @@
         else if (r.ok) { applySettings((await r.json()).settings); loaded = true; }
       } catch {}
     }
-    if (!wid && look) applySettings(look);
-    else if (!wid && q.get("theme")) applySettings(Object.fromEntries(q));
+    if (other) {
+      try {
+        const r = await fetch(`/w/${encodeURIComponent(other)}.json`, { cache: "no-store" });
+        if (!r.ok) throw 0;
+        if (!wid) applySettings((await r.json()).settings);
+      } catch { other = ""; toast("That wallpaper couldn't be opened. Try the link again"); }
+    }
+    const otherWas = other && !wid ? JSON.stringify(settingsNow()) : "";
+    if (!wid && !other && look) applySettings(look);
+    else if (!wid && !other && q.get("theme")) applySettings(Object.fromEntries(q));
     // what's saved now; if this phone needs a different size, the first update saves the change
     if (wid && loaded) lastSaved = JSON.stringify(settingsNow());
     detectModel();
     ready = !wid || loaded;  // never autosave over a wallpaper we couldn't load
     if (wid) saveState(loaded ? "Saved" : "Couldn't load your saved wallpaper. Reload to try again", loaded);
     update();
+    if (other) askLink(other, otherWas);
     booted = true;  // from here on, saves come from the visitor's own changes
     if (wid && loaded && look) {  // put the shared look over their own wallpaper (photos, notes and calendars stay)
       const mine = settingsNow();

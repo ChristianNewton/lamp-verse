@@ -171,7 +171,7 @@ photo asked for before then moves right away. `keys` in its answer says how many
 | `/w/<id>/home` | the matching Home Screen image (the same background, softened, no text) |
 | `/w/<id>/<W>x<H>` | the same look at another size, for an iPad (`2752x2752`: square, so it fits when the iPad turns) or a Mac (`3024x1964`); `/w/<id>/<W>x<H>/home` too. Wide and square pictures set the verse in a phone-shaped column; on a Mac, `place=left`, `center` or `right` sets where, and without it Lamp picks the calmest part of the photo |
 | `/w/<id>.json` | the saved settings and links (the page uses this to edit) |
-| `/?edit=<id>` | opens the page with that wallpaper loaded, on any device |
+| `/?edit=<id>` | opens that wallpaper on another device, which asks first: **Share it** (a change on either shows on both) or **Separate copy** (its own id). A device that already has a wallpaper keeps it unless you choose **Switch to it** |
 | `/seen.json?id=` | when each screen (Lock Screen, Home Screen, iPad, Mac) last fetched a saved link, for the site's setup check; Lamp's own previews aren't recorded, kept 60 days |
 | `/qr.png?u=` | a QR code for a link on this site (the "On a computer?" card) |
 | `POST /photo` | an uploaded photo (the page shrinks it first) → `{"id"}`; used as `theme=photo&photo=<id>`; up to five ids joined with `.` (`photo=<id>.<id>.<id>`) rotate, a different one each morning in turn. Each can carry a look from the site's photo editor: `<id>:<filter>:<x>:<y>:<zoom>` (filter `bw`, `noir`, `duotone`, `wash`, `warm`, `cool`, `fade` or empty; focus x/y in % of the photo; zoom 100–300), plus `:<x>:<y>:<zoom>` again for a different Home Screen framing. A trailing `@NN` pins the verse's middle NN % down the screen (kept below the clock) instead of the calmest spot; `spot=1` returns where the verse lands (`{top, bottom}` as fractions), for the editor. `GET /photo?id=` returns the photo itself, for the editor |
@@ -188,7 +188,8 @@ keeps it). Replaced photos simply age out.
 Saved wallpapers expire after 13 months without being used. The id is the only key, like an unlisted
 link. The page remembers the id on that device, so returning visitors land in edit mode with autosave. It
 also picks the phone model from the screen size, and on a computer offers a QR code that opens the page
-on the phone with the same wallpaper.
+on the phone, which can share the same wallpaper or start from a copy. **Make this device separate**, under the
+setup steps, gives a device that shares one its own copy; Lamp there then needs setting up with the new link.
 
 ### 5. The one-tap Shortcut
 
