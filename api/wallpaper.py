@@ -1026,7 +1026,8 @@ def _art_photo(path, w, h, rng, center=False, crop=None, filt=""):
     scale = h / src.height
     img = src.resize((w, h), Image.BICUBIC)
     if scale > 2:
-        img = _grain(img.filter(ImageFilter.GaussianBlur(w / 250)), 9)
+        # as much as the stretching needs: next to nothing at 2x (a Mac's width of a 1600 px photo), more for tiny photos
+        img = _grain(img.filter(ImageFilter.GaussianBlur(min(w / 250, (scale - 2) * 0.7))), 9)
     if filt:
         img = _photo_filter(img, filt)
     mid = img.crop((0, int(h * 0.3), w, int(h * 0.86))).resize((1, 1), Image.BOX).getpixel((0, 0))

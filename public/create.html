@@ -2082,11 +2082,11 @@
   }
 
   // ---- pick the phone model from the screen size (always, on a phone: it knows best)
-  function detectModel() {
+  function detectModel() {   // window.screen: plain `screen` here is which preview is showing
     const ua = navigator.userAgent, ios = /iPhone/.test(ua), android = /Android/i.test(ua);
     const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     if (ipad) {  // the iPad option whose square matches this screen's longer side
-      const side = Math.round(Math.max(screen.width, screen.height) * (devicePixelRatio || 1));
+      const side = Math.round(Math.max(window.screen.width, window.screen.height) * (devicePixelRatio || 1));
       const pick = [...$("model").options].filter(o => o.dataset.os === "ipad")
         .sort((a, b) => Math.abs(parseInt(a.value) - side) - Math.abs(parseInt(b.value) - side))[0];
       if (pick) { pick.selected = true; detected = true; detectedOpt.ipad = pick; }
@@ -2097,7 +2097,7 @@
       const MACS = [[1470, 956, "2560x1664"], [1440, 900, "2560x1664"], [1680, 1050, "2560x1664"],
                     [1512, 982, "3024x1964"], [1800, 1169, "3024x1964"], [1710, 1107, "2880x1864"], [1920, 1243, "2880x1864"],
                     [1728, 1117, "3456x2234"], [2056, 1329, "3456x2234"]];
-      const sw = Math.max(screen.width, screen.height), sh = Math.min(screen.width, screen.height);
+      const sw = Math.max(window.screen.width, window.screen.height), sh = Math.min(window.screen.width, window.screen.height);
       // anything else (a 16:9 display, a 1920×1200 monitor) gets the big-screen picture
       const near = MACS.map(([pw, ph, v]) => [Math.abs(pw - sw) + Math.abs(ph - sh), v, Math.abs(pw - sw) <= 40 && Math.abs(ph - sh) <= 30])
         .filter(m => m[2]).sort((a, b) => a[0] - b[0])[0];
@@ -2109,7 +2109,7 @@
     }
     if (!ios && !android) return;
     const dpr = devicePixelRatio || 1;
-    const a = Math.round(screen.width * dpr), b = Math.round(screen.height * dpr);
+    const a = Math.round(window.screen.width * dpr), b = Math.round(window.screen.height * dpr);
     const [w, h] = [Math.min(a, b), Math.max(a, b)];
     const opts = [...$("model").options].filter(o => (o.dataset.os || "iphone") === (android ? "android" : "iphone"));
     let pick = opts.find(o => { const [ow, oh] = o.value.split("x").map(Number); return Math.abs(ow - w) <= 4 && Math.abs(oh - h) <= 8; });
